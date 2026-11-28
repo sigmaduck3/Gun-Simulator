@@ -1,0 +1,3118 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tactical Range 3D - Mô Phỏng Bắn Súng Góc Nhìn Thứ 3</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,400;0,600;0,700;1,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0b0f17;
+            font-family: 'Inter', sans-serif;
+            color: #e2e8f0;
+        }
+        .font-tactical {
+            font-family: 'Chakra Petch', sans-serif;
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+        /* Crosshair & Scope Overlays */
+        #crosshair-container {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 20;
+            transition: opacity 0.15s ease;
+        }
+        .crosshair-line {
+            position: absolute;
+            background-color: rgba(56, 255, 136, 0.92);
+            box-shadow: 0 0 4px rgba(0, 0, 0, 0.85);
+            transition: transform 0.05s ease-out;
+        }
+        #sniper-scope-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 25;
+            display: none;
+            background: radial-gradient(circle at center, transparent 31%, rgba(2, 5, 10, 0.97) 33.5%, #000 45%);
+        }
+        .scope-ring {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 64vmin;
+            height: 64vmin;
+            transform: translate(-50%, -50%);
+            border: 3px solid #1e293b;
+            border-radius: 50%;
+            box-shadow: inset 0 0 45px rgba(0, 0, 0, 0.95), 0 0 25px rgba(0, 0, 0, 0.9);
+        }
+        .scope-h-line {
+            position: absolute;
+            top: 50%;
+            left: 0;
+            width: 100%;
+            height: 1.5px;
+            background: rgba(15, 23, 42, 0.85);
+        }
+        .scope-v-line {
+            position: absolute;
+            left: 50%;
+            top: 0;
+            width: 1.5px;
+            height: 100%;
+            background: rgba(15, 23, 42, 0.85);
+        }
+        .scope-center-glow {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 5px;
+            height: 5px;
+            background: #ef4444;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 8px #ef4444;
+        }
+        /* Hitmarker */
+        #hitmarker {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 28px;
+            height: 28px;
+            transform: translate(-50%, -50%) scale(0.7);
+            pointer-events: none;
+            z-index: 28;
+            opacity: 0;
+            transition: opacity 0.12s ease-out, transform 0.12s ease-out;
+        }
+        #hitmarker.active {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1.1);
+        }
+        /* Floating Damage Numbers */
+        .damage-popup {
+            position: fixed;
+            pointer-events: none;
+            font-family: 'Chakra Petch', sans-serif;
+            font-weight: 700;
+            text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+            z-index: 22;
+            animation: floatUpFade 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes floatUpFade {
+            0% { opacity: 1; transform: translate(-50%, 0) scale(0.85); }
+            25% { opacity: 1; transform: translate(-50%, -18px) scale(1.15); }
+            100% { opacity: 0; transform: translate(-50%, -52px) scale(0.95); }
+        }
+        /* Glass Panel */
+        .tactical-panel {
+            background: rgba(13, 19, 31, 0.78);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+        .weapon-slot {
+            transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .weapon-slot.active {
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(217, 119, 6, 0.12));
+            border-color: #f59e0b;
+            transform: translateY(-4px);
+            box-shadow: 0 6px 20px rgba(245, 158, 11, 0.25);
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+        ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.5); border-radius: 3px; }
+    </style>
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <!-- 3D WebGL Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Start / Pointer Lock Overlay -->
+    <div id="start-overlay" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md transition-opacity duration-300">
+        <div class="tactical-panel max-w-xl w-full mx-4 p-7 rounded-2xl border border-amber-500/30 text-center">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-tactical uppercase tracking-widest mb-3">
+                <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                Tactical Ballistics & Kinematics Simulator
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-bold font-tactical text-white tracking-wide mb-2">
+                TRƯỜNG BẮN CHIẾN THUẬT 3D
+            </h1>
+            <p class="text-slate-300 text-sm mb-6 leading-relaxed">
+                Mô phỏng góc nhìn thứ 3 với cơ chế khớp động học nhân vật thực tế, 5 mẫu vũ khí nguyên bản chi tiết cao và quy trình nạp đạn / lên đạn chuẩn cơ khí ngoài đời.
+            </p>
+
+            <div class="grid grid-cols-2 gap-3 text-left text-xs bg-slate-900/80 p-4 rounded-xl border border-slate-800 mb-6">
+                <div class="flex items-center gap-2.5">
+                    <kbd class="px-2 py-1 bg-slate-800 border border-slate-600 rounded text-amber-400 font-mono font-bold">WASD</kbd>
+                    <span class="text-slate-300">Di chuyển (Shift: Chạy)</span>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <kbd class="px-2 py-1 bg-slate-800 border border-slate-600 rounded text-amber-400 font-mono font-bold">Chuột</kbd>
+                    <span class="text-slate-300">Xoay góc nhìn tự do</span>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <kbd class="px-2 py-1 bg-slate-800 border border-slate-600 rounded text-amber-400 font-mono font-bold">Giữ Chuột Phải</kbd>
+                    <span class="text-slate-300">Ngắm bắn (+ Phím X: Ống ngắm Sniper)</span>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <kbd class="px-2 py-1 bg-slate-800 border border-slate-600 rounded text-amber-400 font-mono font-bold">Chuột Trái</kbd>
+                    <span class="text-slate-300">Bắn (Giữ với SMG)</span>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <kbd class="px-2 py-1 bg-slate-800 border border-slate-600 rounded text-amber-400 font-mono font-bold">R</kbd>
+                    <span class="text-slate-300">Thay / Nạp đạn chi tiết</span>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <kbd class="px-2 py-1 bg-slate-800 border border-slate-600 rounded text-amber-400 font-mono font-bold">1 - 5 / V</kbd>
+                    <span class="text-slate-300">Đổi súng / Xem 3D Súng</span>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-3 justify-center">
+                <button id="btn-start-game" class="px-7 py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-tactical font-bold text-base tracking-wider shadow-lg shadow-amber-500/25 transition transform active:scale-95 cursor-pointer">
+                    VÀO TRƯỜNG BẮN NGAY
+                </button>
+                <button id="btn-open-viewer-start" class="px-6 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-tactical font-semibold text-sm tracking-wider transition cursor-pointer">
+                    XEM MÔ HÌNH SÚNG 3D
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Dynamic Crosshair (Visible when Aiming with non-sniper or hipfire dot) -->
+    <div id="crosshair-container" style="opacity: 0;">
+        <!-- Center Dot -->
+        <div id="ch-dot" style="position:absolute; width:4px; height:4px; background:#38ff88; border-radius:50%; transform:translate(-50%,-50%); box-shadow:0 0 4px #000;"></div>
+        <!-- 4 Reticle Lines -->
+        <div id="ch-top" class="crosshair-line" style="width:2px; height:10px; left:-1px; top:-18px;"></div>
+        <div id="ch-bottom" class="crosshair-line" style="width:2px; height:10px; left:-1px; top:8px;"></div>
+        <div id="ch-left" class="crosshair-line" style="width:10px; height:2px; top:-1px; left:-18px;"></div>
+        <div id="ch-right" class="crosshair-line" style="width:10px; height:2px; top:-1px; left:8px;"></div>
+        <!-- Shotgun Cone Circle -->
+        <div id="ch-shotgun-ring" style="display:none; position:absolute; width:68px; height:68px; border:1.5px dashed rgba(251, 191, 36, 0.85); border-radius:50%; transform:translate(-50%,-50%);"></div>
+    </div>
+
+    <!-- Sniper Telescopic Scope Overlay (Winchester Model 70) -->
+    <div id="sniper-scope-overlay">
+        <div class="scope-ring">
+            <div class="scope-h-line"></div>
+            <div class="scope-v-line"></div>
+            <!-- Mildot ticks -->
+            <div style="position:absolute; top:50%; left:25%; width:50%; height:8px; transform:translateY(-4px); display:flex; justify-content:space-between;">
+                <span class="w-0.5 h-2 bg-slate-900"></span>
+                <span class="w-0.5 h-2 bg-slate-900"></span>
+                <span class="w-0.5 h-2 bg-slate-900"></span>
+                <span class="w-0.5 h-2 bg-slate-900"></span>
+                <span class="w-0.5 h-2 bg-slate-900"></span>
+            </div>
+            <div style="position:absolute; left:50%; top:25%; height:50%; width:8px; transform:translateX(-4px); display:flex; flex-direction:column; justify-content:space-between;">
+                <span class="h-0.5 w-2 bg-slate-900"></span>
+                <span class="h-0.5 w-2 bg-slate-900"></span>
+                <span class="h-0.5 w-2 bg-slate-900"></span>
+                <span class="h-0.5 w-2 bg-slate-900"></span>
+                <span class="h-0.5 w-2 bg-slate-900"></span>
+            </div>
+            <div class="scope-center-glow"></div>
+            <div class="absolute bottom-5 left-1/2 -translate-x-1/2 text-[11px] font-mono text-amber-400/90 bg-slate-950/80 px-2.5 py-0.5 rounded border border-amber-500/30">
+                WINCHESTER M70 • 6.5x ZOOM • NHẤN [X] ĐỂ ĐỔI TẦM NGẮM
+            </div>
+        </div>
+    </div>
+
+    <!-- Hitmarker SVG -->
+    <div id="hitmarker">
+        <svg viewBox="0 0 32 32" width="28" height="28">
+            <line x1="4" y1="4" x2="11" y2="11" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="28" y1="4" x2="21" y2="11" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="4" y1="28" x2="11" y2="21" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="28" y1="28" x2="21" y2="21" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+    </div>
+
+    <!-- Gameplay HUD -->
+    <div id="gameplay-hud" class="fixed inset-0 pointer-events-none z-30 flex flex-col justify-between p-4 sm:p-6">
+        <!-- Top Bar -->
+        <div class="flex items-start justify-between gap-4">
+            <!-- Top Left: Range Telemetry & Controls -->
+            <div class="tactical-panel px-4 py-3 rounded-xl pointer-events-auto">
+                <div class="flex items-center gap-3 mb-1.5">
+                    <span class="text-xs font-tactical uppercase tracking-wider text-amber-400 font-bold">TRƯỜNG BẮN CHIẾN THUẬT</span>
+                    <span id="pointer-status-badge" class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        Sẵn sàng
+                    </span>
+                </div>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+                    <span>Điểm: <strong id="hud-score" class="text-white font-tactical text-sm">0</strong></span>
+                    <span>Trúng đích: <strong id="hud-hits" class="text-emerald-400 font-tactical text-sm">0</strong></span>
+                    <span class="hidden md:inline text-slate-400">|</span>
+                    <span class="hidden md:inline text-slate-400">Giữ Chuột Phải: <strong class="text-slate-200">Ngắm</strong> • X: <strong class="text-slate-200">Ống ngắm Sniper</strong> • Chuột Trái: <strong class="text-slate-200">Bắn</strong> • R: <strong class="text-slate-200">Nạp đạn</strong></span>
+                </div>
+            </div>
+
+            <!-- Top Right: Action Buttons -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="btn-reset-targets" class="tactical-panel hover:bg-slate-800/90 px-3.5 py-2.5 rounded-xl text-xs font-tactical font-semibold text-slate-200 border border-slate-600/60 transition cursor-pointer flex items-center gap-1.5">
+                    <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    Dựng Lại Bia
+                </button>
+                <button id="btn-toggle-viewer" class="bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 px-4 py-2.5 rounded-xl text-xs font-tactical font-bold tracking-wide shadow-lg shadow-amber-500/20 transition cursor-pointer flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5"/></svg>
+                    MÔ HÌNH SÚNG 3D [V]
+                </button>
+            </div>
+        </div>
+
+        <!-- Center Status Banner (Reloading / Bolt Cycling Prompts) -->
+        <div class="flex flex-col items-center justify-center my-auto">
+            <div id="action-status-pill" class="opacity-0 transition-opacity duration-150 tactical-panel px-4 py-1.5 rounded-full border border-amber-400/50 text-amber-300 font-tactical text-xs sm:text-sm tracking-wider uppercase flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+                <span id="action-status-text">ĐANG NẠP ĐẠN...</span>
+            </div>
+        </div>
+
+        <!-- Bottom Bar: Weapon Selector & Ammo Counter -->
+        <div class="flex flex-col md:flex-row items-end md:items-end justify-between gap-4">
+            <!-- Weapon Slots 1-5 -->
+            <div id="weapon-bar" class="flex flex-wrap items-center gap-2 pointer-events-auto">
+                <!-- Populated dynamically via JS -->
+            </div>
+
+            <!-- Current Weapon & Ammo Display -->
+            <div class="tactical-panel px-5 py-3.5 rounded-2xl min-w-[260px] border border-slate-700/80">
+                <div class="flex items-baseline justify-between gap-4 mb-1">
+                    <div>
+                        <div id="hud-weapon-type" class="text-[10px] font-tactical uppercase tracking-widest text-amber-400">SÚNG LỤC</div>
+                        <div id="hud-weapon-name" class="text-base sm:text-lg font-bold font-tactical text-white">SIG Sauer P320</div>
+                    </div>
+                    <div class="text-right">
+                        <span id="hud-ammo-current" class="text-3xl font-bold font-tactical text-white">15</span>
+                        <span class="text-slate-400 font-tactical text-base">/ <span id="hud-ammo-max">15</span></span>
+                    </div>
+                </div>
+                <!-- Individual Bullet / Shell Visual Strip -->
+                <div id="hud-bullet-strip" class="flex items-center gap-1 h-3 mt-2 overflow-hidden">
+                    <!-- Bullet icons rendered via JS -->
+                </div>
+                <div class="flex justify-between items-center mt-2 text-[11px] text-slate-400">
+                    <span id="hud-caliber">9×19mm Parabellum</span>
+                    <span id="hud-fire-mode" class="text-amber-300/90 font-medium">Bán tự động</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3D WEAPON MODEL VIEWER MODAL -->
+    <div id="model-viewer-overlay" class="fixed inset-0 z-40 hidden flex-col justify-between p-4 sm:p-6 pointer-events-none">
+        <!-- Viewer Top Bar -->
+        <div class="flex items-center justify-between pointer-events-auto">
+            <div class="tactical-panel px-5 py-3 rounded-2xl border border-amber-500/30">
+                <div class="text-[11px] font-tactical uppercase tracking-widest text-amber-400">XƯỞNG KỸ THUẬT VŨ KHÍ 3D</div>
+                <h2 id="viewer-weapon-title" class="text-xl sm:text-2xl font-bold font-tactical text-white">SIG Sauer P320</h2>
+            </div>
+
+            <button id="btn-close-viewer" class="tactical-panel hover:bg-red-500/20 hover:border-red-500/50 px-4 py-3 rounded-xl text-sm font-tactical font-bold text-white border border-slate-600 transition cursor-pointer flex items-center gap-2">
+                <span>QUAY LẠI TRƯỜNG BẮN [V / ESC]</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <!-- Viewer Middle Side Panels -->
+        <div class="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-4 my-auto pointer-events-none">
+            <!-- Left: Weapon List -->
+            <div class="tactical-panel p-3 rounded-2xl pointer-events-auto flex lg:flex-col gap-2 overflow-x-auto max-w-full lg:w-64">
+                <div class="hidden lg:block text-xs font-tactical uppercase tracking-wider text-slate-400 px-2 pt-1 pb-1">Danh Sách Vũ Khí</div>
+                <div id="viewer-weapon-list" class="flex lg:flex-col gap-2 w-full"></div>
+            </div>
+
+            <!-- Center Hint -->
+            <div class="text-center text-xs text-slate-300/80 bg-slate-950/50 px-3 py-1.5 rounded-full self-center backdrop-blur-sm border border-slate-800">
+                Kéo chuột trái để xoay 360° • Cuộn chuột để phóng to/thu nhỏ
+            </div>
+
+            <!-- Right: Technical Specs & Interactive Animation Triggers -->
+            <div class="tactical-panel p-5 rounded-2xl pointer-events-auto w-full lg:w-80 border border-slate-700/80">
+                <div class="text-xs font-tactical uppercase tracking-wider text-amber-400 mb-1">Thông Số Kỹ Thuật Nguyên Bản</div>
+                <p id="viewer-weapon-desc" class="text-xs text-slate-300 leading-relaxed mb-4">
+                    Mô tả chi tiết mẫu súng ngoài đời.
+                </p>
+
+                <div class="space-y-2 text-xs border-t border-slate-800 pt-3 mb-4" id="viewer-specs-table">
+                    <!-- Populated via JS -->
+                </div>
+
+                <div class="text-xs font-tactical uppercase tracking-wider text-slate-400 mb-2">Kiểm Tra Cơ Khí Chuyển Động</div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-viewer-fire" class="px-3 py-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 font-tactical font-semibold text-xs transition cursor-pointer">
+                        Bắn Thử (Dry/Live)
+                    </button>
+                    <button id="btn-viewer-reload" class="px-3 py-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/50 text-sky-300 font-tactical font-semibold text-xs transition cursor-pointer">
+                        Mô Phỏng Nạp Đạn
+                    </button>
+                    <button id="btn-viewer-autorotate" class="col-span-2 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-tactical text-xs transition cursor-pointer">
+                        Tự Động Xoay: BẬT
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Viewer Bottom Spacer -->
+        <div class="h-2"></div>
+    </div>
+
+    <script>
+    /**
+     * ============================================================================
+     * TACTICAL RANGE 3D - COMPLETE SIMULATION ENGINE
+     * Includes:
+     * 1. Procedural Web Audio API Ballistic & Mechanical Sound Synthesizer
+     * 2. High-Detail Procedural 3D Weapon Builders (SIG P320, Mossberg 990,
+     *    Colt Python, CZ Scorpion Evo 3 A1, Winchester Model 70)
+     * 3. Articulated Humanoid Character with Realistic Kinematics & IK-like Grip
+     * 4. Authentic Multi-Stage Reload & Bolt-Action Animations
+     * 5. Third-Person Camera (Free-orbit without rotating character when not aiming;
+     *    Over-the-shoulder / Telescopic Scope zoom when holding Right-Click)
+     * 6. 3D Weapon Model Viewer Studio Mode
+     * ============================================================================
+     */
+
+    // ------------------------------------------------------------------------
+    // 1. PROCEDURAL TACTICAL SOUND SYNTHESIZER (WEB AUDIO API)
+    // ------------------------------------------------------------------------
+    class TacticalAudio {
+        constructor() {
+            this.ctx = null;
+            this.noiseBuffer = null;
+        }
+
+        init() {
+            if (!this.ctx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                this.ctx = new AudioCtx();
+                // Pre-generate 2 seconds of white noise for gunshots & mechanical clicks
+                const sampleRate = this.ctx.sampleRate;
+                const length = sampleRate * 2;
+                this.noiseBuffer = this.ctx.createBuffer(1, length, sampleRate);
+                const data = this.noiseBuffer.getChannelData(0);
+                for (let i = 0; i < length; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+            }
+            if (this.ctx.state === 'suspended') {
+                this.ctx.resume();
+            }
+        }
+
+        playGunshot(weaponId) {
+            this.init();
+            const now = this.ctx.currentTime;
+
+            // Noise burst (supersonic crack + propellant blast)
+            const noise = this.ctx.createBufferSource();
+            noise.buffer = this.noiseBuffer;
+
+            const filter = this.ctx.createBiquadFilter();
+            const gain = this.ctx.createGain();
+
+            // Sub-bass punch oscillator
+            const osc = this.ctx.createOscillator();
+            const oscGain = this.ctx.createGain();
+
+            if (weaponId === 'p320') {
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(1400, now);
+                filter.Q.value = 0.8;
+                gain.gain.setValueAtTime(0.65, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(190, now);
+                osc.frequency.exponentialRampToValueAtTime(45, now + 0.12);
+                oscGain.gain.setValueAtTime(0.6, now);
+                oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            } else if (weaponId === 'mossberg') {
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(950, now);
+                gain.gain.setValueAtTime(0.95, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(125, now);
+                osc.frequency.exponentialRampToValueAtTime(28, now + 0.28);
+                oscGain.gain.setValueAtTime(0.85, now);
+                oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+            } else if (weaponId === 'python') {
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(1100, now);
+                filter.Q.value = 0.6;
+                gain.gain.setValueAtTime(0.9, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(165, now);
+                osc.frequency.exponentialRampToValueAtTime(34, now + 0.22);
+                oscGain.gain.setValueAtTime(0.8, now);
+                oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            } else if (weaponId === 'scorpion') {
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(1750, now);
+                filter.Q.value = 1.0;
+                gain.gain.setValueAtTime(0.55, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(210, now);
+                osc.frequency.exponentialRampToValueAtTime(52, now + 0.09);
+                oscGain.gain.setValueAtTime(0.5, now);
+                oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+            } else if (weaponId === 'winchester') {
+                filter.type = 'highpass';
+                filter.frequency.setValueAtTime(320, now);
+                gain.gain.setValueAtTime(1.0, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(140, now);
+                osc.frequency.exponentialRampToValueAtTime(24, now + 0.32);
+                oscGain.gain.setValueAtTime(0.95, now);
+                oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+            }
+
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.ctx.destination);
+
+            osc.connect(oscGain);
+            oscGain.connect(this.ctx.destination);
+
+            noise.start(now);
+            noise.stop(now + 0.65);
+            osc.start(now);
+            osc.stop(now + 0.4);
+        }
+
+        playMechanicalClick(pitch = 1200, duration = 0.045, volume = 0.28) {
+            this.init();
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(pitch, now);
+            osc.frequency.exponentialRampToValueAtTime(pitch * 0.45, now + duration);
+
+            gain.gain.setValueAtTime(volume, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + duration);
+        }
+
+        playBoltSlide(forward = true) {
+            this.init();
+            const now = this.ctx.currentTime;
+            const noise = this.ctx.createBufferSource();
+            noise.buffer = this.noiseBuffer;
+
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(forward ? 2400 : 1900, now);
+            filter.Q.value = 3.5;
+
+            const gain = this.ctx.createGain();
+            gain.gain.setValueAtTime(0.25, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.ctx.destination);
+            noise.start(now);
+            noise.stop(now + 0.12);
+
+            this.playMechanicalClick(forward ? 1800 : 1400, 0.04, 0.25);
+        }
+
+        playShellInsert() {
+            this.playMechanicalClick(950, 0.05, 0.3);
+            setTimeout(() => this.playMechanicalClick(1550, 0.035, 0.22), 55);
+        }
+
+        playCasingClink(intensity = 1.0, isPlastic = false) {
+            this.init();
+            const now = this.ctx.currentTime;
+            const vol = Math.min(0.18, Math.max(0.015, intensity * 0.14));
+            if (isPlastic) {
+                // Dull hollow thud for plastic shotgun hull + brass base
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                const baseFreq = 620 + Math.random() * 220;
+                osc.frequency.setValueAtTime(baseFreq, now);
+                osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.45, now + 0.045);
+                gain.gain.setValueAtTime(vol * 0.85, now);
+                gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.05);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.055);
+            } else {
+                // High-pitched metallic brass clink ("leng keng")
+                const freqs = [3400 + Math.random() * 650, 5200 + Math.random() * 850];
+                freqs.forEach((f, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(f, now);
+                    gain.gain.setValueAtTime(vol / (idx + 1), now);
+                    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.075);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.08);
+                });
+            }
+        }
+
+        playSteelPing() {
+            this.init();
+            const now = this.ctx.currentTime;
+            const freqs = [1850, 2790, 3920];
+            freqs.forEach((f, idx) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now);
+                gain.gain.setValueAtTime(0.18 / (idx + 1), now);
+                gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.55);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.56);
+            });
+        }
+    }
+
+    const soundFX = new TacticalAudio();
+
+    // ------------------------------------------------------------------------
+    // 2. WEAPON SPECIFICATIONS DATABASE (VIETNAMESE)
+    // ------------------------------------------------------------------------
+    const WEAPON_DATA = [
+        {
+            id: 'p320',
+            slot: 1,
+            name: 'SIG Sauer P320',
+            category: 'SÚNG LỤC BÁN TỰ ĐỘNG',
+            caliber: '9×19mm Parabellum',
+            capacity: 15,
+            fireMode: 'Bán tự động',
+            auto: false,
+            fireRate: 0.16,
+            damage: 34,
+            recoilPitch: 0.045,
+            recoilYaw: 0.015,
+            spread: 0.008,
+            pellets: 1,
+            desc: 'Súng lục quân dụng tiêu chuẩn (M17/M18) với khung polymer mô-đun, khối cò tháo rời FCU, thanh trượt thép không gỉ phủ Nitron có rãnh chống trượt trước/sau và thước ngắm 3 chấm dạ quang.',
+            specs: {
+                'Cỡ đạn': '9×19mm Parabellum',
+                'Hộp tiếp đạn': '15 viên (Rời)',
+                'Chiều dài nòng': '119 mm (4.7 in)',
+                'Cơ chế': 'Kim hỏa đập (Striker-fired)',
+                'Khối lượng': '833 g'
+            }
+        },
+        {
+            id: 'mossberg',
+            slot: 2,
+            name: 'Mossberg 990',
+            category: 'SÚNG SHOTGUN CHIẾN THUẬT',
+            caliber: '12 Gauge (00 Buckshot)',
+            capacity: 6,
+            fireMode: 'Bán tự động (Tỏa chùm 8 viên)',
+            auto: false,
+            fireRate: 0.42,
+            damage: 22, // x 8 pellets = 176 max close range
+            recoilPitch: 0.11,
+            recoilYaw: 0.035,
+            spread: 0.068,
+            pellets: 8,
+            desc: 'Súng shotgun bán tự động nạp khí nén thế hệ mới của Mossberg với ốp lót tay chiến thuật, ống đạn dưới nòng mở rộng, khe nạp đạn dưới thân súng rộng và kính ngắm vòng Ghost-Ring.',
+            specs: {
+                'Cỡ đạn': '12 Gauge (2¾" & 3")',
+                'Ống chứa đạn': '6 viên (Nạp 2 viên/lần × 3)',
+                'Chiều dài nòng': '470 mm (18.5 in)',
+                'Cơ chế': 'Trích khí bán tự động',
+                'Khối lượng': '3.4 kg'
+            }
+        },
+        {
+            id: 'python',
+            slot: 3,
+            name: 'Colt Python .357',
+            category: 'SÚNG LỤC Ổ QUAY MAGNUM',
+            caliber: '.357 Magnum',
+            capacity: 6,
+            fireMode: 'Ổ quay Double/Single Action',
+            auto: false,
+            fireRate: 0.34,
+            damage: 78,
+            recoilPitch: 0.145,
+            recoilYaw: 0.04,
+            spread: 0.005,
+            pellets: 1,
+            desc: 'Biểu tượng súng lục ổ quay cao cấp của Mỹ với nòng nặng có gân tản nhiệt (vented rib), thanh đối trọng kéo dài hết nòng (full underlug), báng gỗ óc chó khắc vân và ổ quay 6 viên hất ngang.',
+            specs: {
+                'Cỡ đạn': '.357 Magnum / .38 Special',
+                'Ổ đạn': '6 viên (Ổ quay hất trái)',
+                'Chiều dài nòng': '152 mm (6 in)',
+                'Độ giật': 'Rất cao (Nảy nòng mạnh)',
+                'Khối lượng': '1.3 kg'
+            }
+        },
+        {
+            id: 'scorpion',
+            slot: 4,
+            name: 'CZ Scorpion Evo 3 A1',
+            category: 'SÚNG TIỂU LIÊN LIÊN THANH',
+            caliber: '9×19mm Parabellum',
+            capacity: 30,
+            fireMode: 'Liên thanh tự động (Giữ chuột)',
+            auto: true,
+            fireRate: 0.068, // ~880 RPM
+            damage: 26,
+            recoilPitch: 0.028,
+            recoilYaw: 0.018,
+            spread: 0.016,
+            pellets: 1,
+            desc: 'Súng tiểu liên hiện đại của Cộng hòa Séc chế tạo từ polymer gia cường sợi thủy tinh nhẹ, báng gập khung xương, ốp tay M-LOK có gờ chặn tay, băng đạn cong mờ và kính ngắm điểm đỏ Reflex.',
+            specs: {
+                'Cỡ đạn': '9×19mm Parabellum',
+                'Hộp tiếp đạn': '30 viên (Băng cong)',
+                'Tốc độ bắn': '~880 - 1150 viên/phút',
+                'Cơ chế': 'Blowback khóa nòng đóng',
+                'Khối lượng': '2.77 kg'
+            }
+        },
+        {
+            id: 'winchester',
+            slot: 5,
+            name: 'Winchester Model 70',
+            category: 'SÚNG BẮN TỈA BOLT-ACTION',
+            caliber: '.30-06 Springfield',
+            capacity: 5,
+            fireMode: 'Khóa nòng trượt tay (Bolt-Action)',
+            auto: false,
+            fireRate: 0.25,
+            damage: 150,
+            recoilPitch: 0.13,
+            recoilYaw: 0.02,
+            spread: 0.0008,
+            pellets: 1,
+            desc: 'Mệnh danh "The Rifleman\'s Rifle", trang bị báng gỗ óc chó Monte Carlo, nòng thép xanh thả nổi tự do, khóa nòng xoay Mauser-type và ống ngắm quang học phóng đại 6.5x. Phải lên đạn thủ công sau mỗi phát bắn.',
+            specs: {
+                'Cỡ đạn': '.30-06 Springfield',
+                'Hộp đạn trong': '5 viên (Nạp từng viên từ trên)',
+                'Chiều dài nòng': '610 mm (24 in)',
+                'Cơ chế': 'Khóa nòng xoay (Bolt-Action)',
+                'Khối lượng': '3.65 kg'
+            }
+        }
+    ];
+
+    // ------------------------------------------------------------------------
+    // 3. HIGH-DETAIL PROCEDURAL 3D WEAPON FACTORY (THREE.JS)
+    // ------------------------------------------------------------------------
+    const MAT_LIB = {
+        nitronSteel: new THREE.MeshStandardMaterial({ color: 0x22262e, metalness: 0.85, roughness: 0.28 }),
+        bluedSteel: new THREE.MeshStandardMaterial({ color: 0x18202c, metalness: 0.9, roughness: 0.22 }),
+        stainlessSilver: new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.94, roughness: 0.18 }),
+        chromeBarrel: new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.92, roughness: 0.24 }),
+        polymerBlack: new THREE.MeshStandardMaterial({ color: 0x1b1d21, metalness: 0.12, roughness: 0.72 }),
+        polymerFDE: new THREE.MeshStandardMaterial({ color: 0x4b463c, metalness: 0.15, roughness: 0.68 }),
+        smokedMag: new THREE.MeshStandardMaterial({ color: 0x2a2f36, metalness: 0.2, roughness: 0.35, transparent: true, opacity: 0.85 }),
+        walnutWood: new THREE.MeshStandardMaterial({ color: 0x5c3317, metalness: 0.08, roughness: 0.55 }),
+        brassBullet: new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.88, roughness: 0.22 }),
+        copperTip: new THREE.MeshStandardMaterial({ color: 0xb87333, metalness: 0.85, roughness: 0.25 }),
+        redShell: new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.15, roughness: 0.45 }),
+        sightDot: new THREE.MeshStandardMaterial({ color: 0x38ff88, emissive: 0x22c55e, emissiveIntensity: 0.8 }),
+        redDotLens: new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.0 })
+    };
+
+    function createAmmoRoundMesh(type = '9mm') {
+        const g = new THREE.Group();
+        if (type === 'shell') {
+            const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.052, 12), MAT_LIB.redShell);
+            hull.rotation.x = Math.PI / 2;
+            const brass = new THREE.Mesh(new THREE.CylinderGeometry(0.0114, 0.0114, 0.016, 12), MAT_LIB.brassBullet);
+            brass.rotation.x = Math.PI / 2;
+            brass.position.z = -0.026;
+            g.add(hull, brass);
+        } else if (type === 'rifle') {
+            const casing = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.007, 0.055, 10), MAT_LIB.brassBullet);
+            casing.rotation.x = Math.PI / 2;
+            const tip = new THREE.Mesh(new THREE.ConeGeometry(0.0064, 0.024, 10), MAT_LIB.copperTip);
+            tip.rotation.x = Math.PI / 2;
+            tip.position.z = 0.039;
+            g.add(casing, tip);
+        } else {
+            const casing = new THREE.Mesh(new THREE.CylinderGeometry(0.0052, 0.0052, 0.022, 10), MAT_LIB.brassBullet);
+            casing.rotation.x = Math.PI / 2;
+            const tip = new THREE.Mesh(new THREE.SphereGeometry(0.0051, 10, 8), MAT_LIB.copperTip);
+            tip.position.z = 0.011;
+            g.add(casing, tip);
+        }
+        return g;
+    }
+
+    /**
+     * Builds accurate 3D weapon assembly with articulated sub-parts:
+     * root, slide/bolt, magazine, cylinder, muzzlePoint, ejectionPoint, leftHandGrip, rightHandGrip
+     */
+    function buildWeaponModel(weaponId) {
+        const root = new THREE.Group();
+        const parts = {
+            root,
+            slide: null,
+            magazine: null,
+            cylinderPivot: null,
+            cylinder: null,
+            hammer: null,
+            boltHandle: null,
+            boltBody: null,
+            muzzlePoint: new THREE.Object3D(),
+            ejectionPoint: new THREE.Object3D(),
+            leftHandAnchor: new THREE.Object3D(),
+            rightHandAnchor: new THREE.Object3D(),
+            extraRounds: []
+        };
+
+        root.add(parts.muzzlePoint, parts.ejectionPoint, parts.leftHandAnchor, parts.rightHandAnchor);
+
+        // --------------------------------------------------------------------
+        // 1. SIG SAUER P320
+        // --------------------------------------------------------------------
+        if (weaponId === 'p320') {
+            // Polymer Grip Module (Angles BACKWARD toward Z- at bottom: positive rotation.x tilts bottom toward Z-)
+            const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.115, 0.048), MAT_LIB.polymerBlack);
+            grip.position.set(0, -0.052, -0.056);
+            grip.rotation.x = 0.24;
+            root.add(grip);
+
+            // Beaver tail & Frame dust cover with Picatinny rail
+            const frame = new THREE.Mesh(new THREE.BoxGeometry(0.031, 0.024, 0.185), MAT_LIB.polymerBlack);
+            frame.position.set(0, 0.008, 0.035);
+            root.add(frame);
+
+            // Rail slots under dust cover
+            for (let i = 0; i < 4; i++) {
+                const slot = new THREE.Mesh(new THREE.BoxGeometry(0.033, 0.005, 0.008), MAT_LIB.nitronSteel);
+                slot.position.set(0, -0.005, 0.075 + i * 0.013);
+                root.add(slot);
+            }
+
+            // Trigger guard & curved trigger
+            const tgBottom = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.005, 0.045), MAT_LIB.polymerBlack);
+            tgBottom.position.set(0, -0.024, 0.005);
+            const tgFront = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.026, 0.005), MAT_LIB.polymerBlack);
+            tgFront.position.set(0, -0.012, 0.026);
+            const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.018, 0.006), MAT_LIB.nitronSteel);
+            trigger.position.set(0, -0.011, 0.004);
+            trigger.rotation.x = -0.25;
+            root.add(tgBottom, tgFront, trigger);
+
+            // Exposed Barrel inside slide
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.185, 14), MAT_LIB.chromeBarrel);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.032, 0.042);
+            root.add(barrel);
+
+            // Reciprocating Nitron Slide
+            const slide = new THREE.Group();
+            const slideBody = new THREE.Mesh(new THREE.BoxGeometry(0.033, 0.032, 0.192), MAT_LIB.nitronSteel);
+            slideBody.position.set(0, 0.033, 0.038);
+            slide.add(slideBody);
+
+            // Slide bevel top
+            const slideTop = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.006, 0.190), MAT_LIB.nitronSteel);
+            slideTop.position.set(0, 0.050, 0.038);
+            slide.add(slideTop);
+
+            // Front & Rear Serrations
+            for (let i = 0; i < 6; i++) {
+                const rearSer = new THREE.Mesh(new THREE.BoxGeometry(0.0345, 0.024, 0.003), MAT_LIB.polymerBlack);
+                rearSer.position.set(0, 0.033, -0.045 + i * 0.0065);
+                const frontSer = new THREE.Mesh(new THREE.BoxGeometry(0.0345, 0.022, 0.003), MAT_LIB.polymerBlack);
+                frontSer.position.set(0, 0.033, 0.088 + i * 0.0065);
+                slide.add(rearSer, frontSer);
+            }
+
+            // White/Green 3-Dot Sights
+            const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.007, 0.010), MAT_LIB.nitronSteel);
+            frontSight.position.set(0, 0.055, 0.124);
+            const frontDot = new THREE.Mesh(new THREE.SphereGeometry(0.0018, 8, 8), MAT_LIB.sightDot);
+            frontDot.position.set(0, 0.056, 0.119);
+            const rearSight = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.007, 0.010), MAT_LIB.nitronSteel);
+            rearSight.position.set(0, 0.055, -0.048);
+            slide.add(frontSight, frontDot, rearSight);
+
+            root.add(slide);
+            parts.slide = slide;
+
+            // Detachable 15-round Magazine (matches backward grip rake)
+            const mag = new THREE.Group();
+            const magBody = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.125, 0.036), MAT_LIB.nitronSteel);
+            magBody.position.set(0, -0.058, -0.057);
+            magBody.rotation.x = 0.24;
+            const basePlate = new THREE.Mesh(new THREE.BoxGeometry(0.029, 0.012, 0.044), MAT_LIB.polymerBlack);
+            basePlate.position.set(0, -0.118, -0.072);
+            basePlate.rotation.x = 0.24;
+            const topRound = createAmmoRoundMesh('9mm');
+            topRound.position.set(0, 0.004, -0.042);
+            mag.add(magBody, basePlate, topRound);
+            root.add(mag);
+            parts.magazine = mag;
+
+            parts.muzzlePoint.position.set(0, 0.034, 0.142);
+            parts.ejectionPoint.position.set(-0.02, 0.038, 0.035);
+            // Seat grip deep inside the palms so only trigger guard & slide extend forward
+            parts.rightHandAnchor.position.set(-0.008, -0.044, -0.048);
+            parts.leftHandAnchor.position.set(0.012, -0.046, -0.046);
+        }
+
+        // --------------------------------------------------------------------
+        // 2. MOSSBERG 990 TACTICAL SHOTGUN
+        // --------------------------------------------------------------------
+        else if (weaponId === 'mossberg') {
+            // Synthetic Tactical Stock
+            const stock = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.115, 0.28), MAT_LIB.polymerBlack);
+            stock.position.set(0, -0.035, -0.24);
+            stock.rotation.x = 0.14;
+            const gripNeck = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.055, 0.11), MAT_LIB.polymerBlack);
+            gripNeck.position.set(0, -0.018, -0.11);
+            gripNeck.rotation.x = 0.35;
+            root.add(stock, gripNeck);
+
+            // Receiver with bottom loading port
+            const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.068, 0.22), MAT_LIB.nitronSteel);
+            receiver.position.set(0, 0.015, 0.02);
+            root.add(receiver);
+
+            // Loading Port Gate underneath
+            const loadingPort = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.008, 0.085), MAT_LIB.stainlessSilver);
+            loadingPort.position.set(0, -0.020, 0.035);
+            root.add(loadingPort);
+
+            // Bolt carrier visible in ejection port
+            const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.022, 0.065), MAT_LIB.chromeBarrel);
+            bolt.position.set(0.003, 0.024, 0.035);
+            root.add(bolt);
+            parts.slide = bolt;
+
+            // Heavy 18.5" Barrel + Perforated Heat Shield
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.015, 0.52, 16), MAT_LIB.nitronSteel);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.036, 0.38);
+            root.add(barrel);
+
+            const heatShield = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.34, 14, 1, true, -Math.PI * 0.45, Math.PI * 0.9), MAT_LIB.polymerBlack);
+            heatShield.rotation.x = Math.PI / 2;
+            heatShield.position.set(0, 0.037, 0.30);
+            root.add(heatShield);
+
+            // Extended Magazine Tube underneath barrel
+            const magTube = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.49, 14), MAT_LIB.nitronSteel);
+            magTube.rotation.x = Math.PI / 2;
+            magTube.position.set(0, 0.006, 0.365);
+            const barrelClamp = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.048, 0.024), MAT_LIB.nitronSteel);
+            barrelClamp.position.set(0, 0.021, 0.56);
+            root.add(magTube, barrelClamp);
+
+            // Ribbed Tactical Forend
+            const forend = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.054, 0.24), MAT_LIB.polymerBlack);
+            forend.position.set(0, 0.004, 0.25);
+            for (let i = 0; i < 8; i++) {
+                const rib = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.048, 0.01), MAT_LIB.polymerFDE);
+                rib.position.set(0, 0.004, 0.15 + i * 0.026);
+                root.add(rib);
+            }
+            root.add(forend);
+
+            // Ghost-ring rear sight & winged front sight
+            const ghostRing = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.003, 8, 16), MAT_LIB.nitronSteel);
+            ghostRing.position.set(0, 0.062, -0.065);
+            const frontBlade = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.016, 0.015), MAT_LIB.sightDot);
+            frontBlade.position.set(0, 0.056, 0.61);
+            root.add(ghostRing, frontBlade);
+
+            // Extra 2 shells for reload animation
+            for (let i = 0; i < 2; i++) {
+                const sh = createAmmoRoundMesh('shell');
+                sh.visible = false;
+                root.add(sh);
+                parts.extraRounds.push(sh);
+            }
+
+            parts.muzzlePoint.position.set(0, 0.036, 0.65);
+            parts.ejectionPoint.position.set(-0.03, 0.026, 0.04);
+            parts.rightHandAnchor.position.set(-0.01, -0.035, -0.115);
+            parts.leftHandAnchor.position.set(0.01, -0.025, 0.27);
+        }
+
+        // --------------------------------------------------------------------
+        // 3. COLT PYTHON .357 MAGNUM REVOLVER
+        // --------------------------------------------------------------------
+        else if (weaponId === 'python') {
+            // Checkered Walnut Grip (Angled BACKWARD toward Z- at bottom)
+            const grip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.118, 0.052), MAT_LIB.walnutWood);
+            grip.position.set(0, -0.054, -0.062);
+            grip.rotation.x = 0.30;
+            const medallion = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.038, 12), MAT_LIB.brassBullet);
+            medallion.rotation.z = Math.PI / 2;
+            medallion.position.set(0, -0.048, -0.060);
+            root.add(grip, medallion);
+
+            // Stainless Steel Frame & Top Strap
+            const frame = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.068, 0.11), MAT_LIB.stainlessSilver);
+            frame.position.set(0, 0.016, 0.005);
+            const triggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.004, 8, 16), MAT_LIB.stainlessSilver);
+            triggerGuard.rotation.y = Math.PI / 2;
+            triggerGuard.position.set(0, -0.018, 0.002);
+            root.add(frame, triggerGuard);
+
+            // Exposed Spur Hammer
+            const hammer = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.026, 0.022), MAT_LIB.stainlessSilver);
+            hammer.position.set(0, 0.046, -0.048);
+            hammer.rotation.x = -0.3;
+            root.add(hammer);
+            parts.hammer = hammer;
+
+            // Iconic 6" Vented-Rib Heavy Barrel + Full Underlug
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.175, 16), MAT_LIB.stainlessSilver);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.038, 0.145);
+            const underlug = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.019, 0.172), MAT_LIB.stainlessSilver);
+            underlug.position.set(0, 0.021, 0.143);
+            const topRib = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.009, 0.172), MAT_LIB.stainlessSilver);
+            topRib.position.set(0, 0.051, 0.143);
+            root.add(barrel, underlug, topRib);
+
+            // Vent slots along top rib
+            for (let i = 0; i < 4; i++) {
+                const vent = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.005, 0.022), MAT_LIB.polymerBlack);
+                vent.position.set(0, 0.050, 0.085 + i * 0.035);
+                root.add(vent);
+            }
+
+            // Red Ramp Front Sight
+            const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.010, 0.016), MAT_LIB.redDotLens);
+            frontSight.position.set(0, 0.058, 0.218);
+            root.add(frontSight);
+
+            // Swing-Out 6-Round Fluted Cylinder Assembly
+            // NOTE: In character local space (facing +Z forward), X+ is LEFT side of gun and X- is RIGHT side!
+            // Placing pivot at +0.018 (left side) and rotating Z negatively swings the cylinder out to the LEFT (+X)!
+            const cylinderPivot = new THREE.Group();
+            cylinderPivot.position.set(0.018, 0.006, 0.012);
+            const cylinderGroup = new THREE.Group();
+            cylinderGroup.position.set(-0.018, 0.022, 0);
+
+            const cylDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.046, 18), MAT_LIB.stainlessSilver);
+            cylDrum.rotation.x = Math.PI / 2;
+            cylinderGroup.add(cylDrum);
+
+            // 6 Chamber Holes + Visible Brass Cartridges
+            for (let i = 0; i < 6; i++) {
+                const angle = (i / 6) * Math.PI * 2;
+                const r = 0.0125;
+                const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.0048, 0.0048, 0.047, 10), MAT_LIB.polymerBlack);
+                hole.rotation.x = Math.PI / 2;
+                hole.position.set(Math.cos(angle) * r, Math.sin(angle) * r, 0);
+                cylinderGroup.add(hole);
+
+                const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.004, 10), MAT_LIB.brassBullet);
+                rim.rotation.x = Math.PI / 2;
+                rim.position.set(Math.cos(angle) * r, Math.sin(angle) * r, -0.022);
+                cylinderGroup.add(rim);
+                parts.extraRounds.push(rim);
+            }
+
+            cylinderPivot.add(cylinderGroup);
+            root.add(cylinderPivot);
+            parts.cylinderPivot = cylinderPivot;
+            parts.cylinder = cylinderGroup;
+
+            parts.muzzlePoint.position.set(0, 0.038, 0.24);
+            parts.ejectionPoint.position.set(0.03, 0.02, 0.01);
+            // Seat walnut grip deep inside both hands so only trigger guard & frame show in front
+            parts.rightHandAnchor.position.set(-0.008, -0.046, -0.056);
+            parts.leftHandAnchor.position.set(0.012, -0.048, -0.054);
+        }
+
+        // --------------------------------------------------------------------
+        // 4. CZ SCORPION EVO 3 A1 SUBMACHINE GUN
+        // --------------------------------------------------------------------
+        else if (weaponId === 'scorpion') {
+            // Angled Polymer Upper & Lower Receiver
+            const upperRec = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.056, 0.28), MAT_LIB.polymerBlack);
+            upperRec.position.set(0, 0.026, 0.06);
+            const lowerRec = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.036, 0.15), MAT_LIB.polymerBlack);
+            lowerRec.position.set(0, -0.012, 0.01);
+            root.add(upperRec, lowerRec);
+
+            // Top Picatinny Rail
+            const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.008, 0.34), MAT_LIB.nitronSteel);
+            topRail.position.set(0, 0.058, 0.09);
+            root.add(topRail);
+
+            // Reflex Red-Dot Optic mounted on top rail
+            const opticBase = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.012, 0.052), MAT_LIB.nitronSteel);
+            opticBase.position.set(0, 0.066, 0.02);
+            const opticHood = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.028, 0.048), MAT_LIB.nitronSteel);
+            opticHood.position.set(0, 0.084, 0.02);
+            const redDot = new THREE.Mesh(new THREE.SphereGeometry(0.0025, 8, 8), MAT_LIB.redDotLens);
+            redDot.position.set(0, 0.084, 0.02);
+            root.add(opticBase, opticHood, redDot);
+
+            // Ergonomic Pistol Grip (Angled BACKWARD toward Z- at bottom)
+            const pistolGrip = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.11, 0.046), MAT_LIB.polymerBlack);
+            pistolGrip.position.set(0, -0.058, -0.054);
+            pistolGrip.rotation.x = 0.26;
+            root.add(pistolGrip);
+
+            // Folding Skeletonized Polymer Stock
+            const stockTop = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.018, 0.22), MAT_LIB.polymerBlack);
+            stockTop.position.set(0, 0.026, -0.18);
+            const stockBottom = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.015, 0.21), MAT_LIB.polymerBlack);
+            stockBottom.position.set(0, -0.022, -0.175);
+            stockBottom.rotation.x = 0.22;
+            const buttpad = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.095, 0.022), MAT_LIB.polymerFDE);
+            buttpad.position.set(0, -0.010, -0.285);
+            root.add(stockTop, stockBottom, buttpad);
+
+            // M-LOK Handguard, Handstop & Flash Hider Barrel
+            const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.054, 0.16), MAT_LIB.polymerBlack);
+            handguard.position.set(0, 0.024, 0.24);
+            const handstop = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.024, 0.024), MAT_LIB.polymerBlack);
+            handstop.position.set(0, -0.010, 0.295);
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.09, 12), MAT_LIB.nitronSteel);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.026, 0.34);
+            root.add(handguard, handstop, barrel);
+
+            // Charging Handle (Reciprocating on Left Side +X)
+            const chargingHandle = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.012, 0.018), MAT_LIB.nitronSteel);
+            chargingHandle.position.set(0.022, 0.038, 0.19);
+            root.add(chargingHandle);
+            parts.slide = chargingHandle;
+
+            // Curved 30-Round Smoked Polymer Magazine (Curves FORWARD toward Z+)
+            const mag = new THREE.Group();
+            const magUpper = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.095, 0.046), MAT_LIB.smokedMag);
+            magUpper.position.set(0, -0.065, 0.058);
+            magUpper.rotation.x = -0.14;
+            const magLower = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.095, 0.046), MAT_LIB.smokedMag);
+            magLower.position.set(0, -0.142, 0.084);
+            magLower.rotation.x = -0.36;
+            mag.add(magUpper, magLower);
+            root.add(mag);
+            parts.magazine = mag;
+
+            parts.muzzlePoint.position.set(0, 0.026, 0.39);
+            parts.ejectionPoint.position.set(-0.028, 0.028, 0.08);
+            parts.rightHandAnchor.position.set(-0.01, -0.052, -0.05);
+            parts.leftHandAnchor.position.set(0.01, -0.018, 0.24);
+        }
+
+        // --------------------------------------------------------------------
+        // 5. WINCHESTER MODEL 70 BOLT-ACTION SNIPER RIFLE
+        // --------------------------------------------------------------------
+        else if (weaponId === 'winchester') {
+            // Classic Walnut Monte Carlo Stock & Forend
+            const buttstock = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.115, 0.30), MAT_LIB.walnutWood);
+            buttstock.position.set(0, -0.032, -0.25);
+            buttstock.rotation.x = 0.10;
+            const cheekPiece = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.048, 0.16), MAT_LIB.walnutWood);
+            cheekPiece.position.set(0.004, 0.002, -0.24);
+            const wrist = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.052, 0.12), MAT_LIB.walnutWood);
+            wrist.position.set(0, -0.015, -0.09);
+            wrist.rotation.x = 0.32;
+            const forendStock = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.044, 0.38), MAT_LIB.walnutWood);
+            forendStock.position.set(0, 0.004, 0.16);
+            root.add(buttstock, cheekPiece, wrist, forendStock);
+
+            // Blued Steel Receiver & 24" Free-Floated Barrel
+            const receiver = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.20, 16), MAT_LIB.bluedSteel);
+            receiver.rotation.x = Math.PI / 2;
+            receiver.position.set(0, 0.028, 0.03);
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.014, 0.56, 16), MAT_LIB.bluedSteel);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.030, 0.40);
+            root.add(receiver, barrel);
+
+            // Bolt-Action Assembly (Bolt Handle & Ejection Port on RIGHT side = -X in shooter space)
+            const boltBody = new THREE.Group();
+            boltBody.position.set(0, 0.028, -0.02);
+            const boltCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.14, 12), MAT_LIB.stainlessSilver);
+            boltCyl.rotation.x = Math.PI / 2;
+            boltBody.add(boltCyl);
+
+            const boltHandleGroup = new THREE.Group();
+            boltHandleGroup.position.set(0, 0, -0.045);
+            const handleStem = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.038, 8), MAT_LIB.stainlessSilver);
+            handleStem.position.set(-0.019, -0.005, 0);
+            handleStem.rotation.z = -1.15;
+            const handleKnob = new THREE.Mesh(new THREE.SphereGeometry(0.010, 12, 10), MAT_LIB.stainlessSilver);
+            handleKnob.position.set(-0.034, -0.015, 0);
+            boltHandleGroup.add(handleStem, handleKnob);
+
+            boltBody.add(boltHandleGroup);
+            root.add(boltBody);
+            parts.boltBody = boltBody;
+            parts.boltHandle = boltHandleGroup;
+
+            // Telescopic Scope + Mount Rings
+            const scopeGroup = new THREE.Group();
+            scopeGroup.position.set(0, 0.072, 0.04);
+            const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.28, 16), MAT_LIB.nitronSteel);
+            scopeTube.rotation.x = Math.PI / 2;
+            const objBell = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.016, 0.075, 16), MAT_LIB.nitronSteel);
+            objBell.rotation.x = Math.PI / 2;
+            objBell.position.z = 0.145;
+            const ocularBell = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.021, 0.065, 16), MAT_LIB.nitronSteel);
+            ocularBell.rotation.x = Math.PI / 2;
+            ocularBell.position.z = -0.14;
+            const turretTop = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.016, 12), MAT_LIB.nitronSteel);
+            turretTop.position.y = 0.018;
+            const ring1 = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.035, 0.016), MAT_LIB.nitronSteel);
+            ring1.position.set(0, -0.022, -0.055);
+            const ring2 = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.035, 0.016), MAT_LIB.nitronSteel);
+            ring2.position.set(0, -0.022, 0.065);
+            scopeGroup.add(scopeTube, objBell, ocularBell, turretTop, ring1, ring2);
+            root.add(scopeGroup);
+
+            // Single .30-06 Round for Right-Side Top-Loading Animation
+            const singleRound = createAmmoRoundMesh('rifle');
+            singleRound.visible = false;
+            root.add(singleRound);
+            parts.extraRounds.push(singleRound);
+
+            parts.muzzlePoint.position.set(0, 0.030, 0.69);
+            parts.ejectionPoint.position.set(-0.025, 0.032, 0.03);
+            parts.rightHandAnchor.position.set(-0.01, -0.030, -0.10);
+            parts.leftHandAnchor.position.set(0.01, -0.018, 0.25);
+        }
+
+        // Traverse to enable shadows
+        root.traverse((obj) => {
+            if (obj.isMesh) {
+                obj.castShadow = true;
+                obj.receiveShadow = true;
+            }
+        });
+
+        return parts;
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. ARTICULATED HUMANOID CHARACTER WITH REALISTIC KINEMATICS
+    // ------------------------------------------------------------------------
+    class TacticalOperator {
+        constructor(scene) {
+            this.scene = scene;
+            this.root = new THREE.Group();
+            this.scene.add(this.root);
+
+            // Materials
+            const vestMat = new THREE.MeshStandardMaterial({ color: 0x262e38, roughness: 0.75, metalness: 0.15 });
+            const uniformMat = new THREE.MeshStandardMaterial({ color: 0x3b4452, roughness: 0.85 });
+            const pantsMat = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.82 });
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xd9a78b, roughness: 0.6 });
+            const gloveMat = new THREE.MeshStandardMaterial({ color: 0x181a1f, roughness: 0.7 });
+            const hairMat = new THREE.MeshStandardMaterial({ color: 0x0e1013, roughness: 0.88, metalness: 0.05 });
+            const frameBlackMat = new THREE.MeshStandardMaterial({ color: 0x090a0d, roughness: 0.3, metalness: 0.6 });
+            const crimsonLensMat = new THREE.MeshStandardMaterial({ color: 0x6b0f1a, emissive: 0x2a0408, roughness: 0.15, metalness: 0.85 });
+            const mouthMat = new THREE.MeshStandardMaterial({ color: 0x8c5243, roughness: 0.75 });
+            const bootMat = new THREE.MeshStandardMaterial({ color: 0x141619, roughness: 0.6 });
+            const pouchMat = new THREE.MeshStandardMaterial({ color: 0x38352c, roughness: 0.8 });
+
+            // Pelvis / Hips (Root height ~ 0.96m)
+            this.hips = new THREE.Group();
+            this.hips.position.set(0, 0.96, 0);
+            this.root.add(this.hips);
+
+            const pelvisMesh = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.21), pantsMat);
+            this.hips.add(pelvisMesh);
+
+            // Tactical Belt & Hip Ammo Pouch (on Left/Right side for reload reach)
+            const belt = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.055, 0.23), gloveMat);
+            belt.position.y = 0.05;
+            this.hips.add(belt);
+
+            this.ammoPouch = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.13, 0.11), pouchMat);
+            this.ammoPouch.position.set(0.19, 0.01, 0.02); // Left hip pouch (+X is character's LEFT side)
+            this.hips.add(this.ammoPouch);
+
+            this.rightPouch = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.10), pouchMat);
+            this.rightPouch.position.set(-0.19, 0.01, 0.02); // Right hip pouch (-X is character's RIGHT side)
+            this.hips.add(this.rightPouch);
+
+            // Spine / Torso
+            this.torso = new THREE.Group();
+            this.torso.position.set(0, 0.08, 0);
+            this.hips.add(this.torso);
+
+            const chest = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.23), uniformMat);
+            chest.position.y = 0.22;
+            const plateCarrier = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.36, 0.26), vestMat);
+            plateCarrier.position.y = 0.23;
+            this.torso.add(chest, plateCarrier);
+
+            // Neck & Head + Layered Black Hair, Crimson Sunglasses, Nose & Mouth
+            this.headPivot = new THREE.Group();
+            this.headPivot.position.set(0, 0.46, 0);
+            this.torso.add(this.headPivot);
+
+            const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.08, 12), skinMat);
+            neck.position.y = 0.03;
+
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.20, 0.19), skinMat);
+            head.position.y = 0.14;
+
+            // Layered black hair covering top, back, and left/right sides (leaving face open at +Z)
+            const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.186, 0.042, 0.208), hairMat);
+            hairTop.position.set(0, 0.246, -0.004);
+
+            const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.184, 0.195, 0.032), hairMat);
+            hairBack.position.set(0, 0.146, -0.098);
+
+            const hairLeft = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.135, 0.155), hairMat);
+            hairLeft.position.set(0.088, 0.172, -0.022);
+
+            const hairRight = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.135, 0.155), hairMat);
+            hairRight.position.set(-0.088, 0.172, -0.022);
+
+            // Black-framed sunglasses with dark crimson lenses
+            const glassesGroup = new THREE.Group();
+            glassesGroup.position.set(0, 0.162, 0.098);
+
+            const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.008, 0.012), frameBlackMat);
+            bridge.position.set(0, 0.008, 0.002);
+
+            const topBrowBar = new THREE.Mesh(new THREE.BoxGeometry(0.164, 0.007, 0.012), frameBlackMat);
+            topBrowBar.position.set(0, 0.017, 0.002);
+
+            const leftFrame = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.036, 0.011), frameBlackMat);
+            leftFrame.position.set(0.044, 0, 0);
+            const leftLens = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.026, 0.013), crimsonLensMat);
+            leftLens.position.set(0.044, 0, 0.001);
+
+            const rightFrame = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.036, 0.011), frameBlackMat);
+            rightFrame.position.set(-0.044, 0, 0);
+            const rightLens = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.026, 0.013), crimsonLensMat);
+            rightLens.position.set(-0.044, 0, 0.001);
+
+            // Temple arms extending back along sides of head
+            const leftTemple = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.008, 0.11), frameBlackMat);
+            leftTemple.position.set(0.084, 0.008, -0.052);
+            const rightTemple = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.008, 0.11), frameBlackMat);
+            rightTemple.position.set(-0.084, 0.008, -0.052);
+
+            glassesGroup.add(bridge, topBrowBar, leftFrame, leftLens, rightFrame, rightLens, leftTemple, rightTemple);
+
+            // Nose & Mouth
+            const nose = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.034, 0.024), skinMat);
+            nose.position.set(0, 0.125, 0.102);
+
+            const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.011, 0.010), mouthMat);
+            mouth.position.set(0, 0.086, 0.096);
+
+            this.headPivot.add(
+                neck,
+                head,
+                hairTop,
+                hairBack,
+                hairLeft,
+                hairRight,
+                glassesGroup,
+                nose,
+                mouth
+            );
+
+            // Helper to build articulated limbs
+            // NOTE: In Three.js right-handed coordinates, when character faces +Z forward:
+            // +X is the character's LEFT side, and -X is the character's RIGHT side!
+            const buildArm = (isLeft) => {
+                const side = isLeft ? 1 : -1;
+                const shoulder = new THREE.Group();
+                shoulder.position.set(side * 0.23, 0.39, 0);
+
+                // Rounded spherical shoulder joint to prevent sharp angular gaps during rotation
+                const shoulderJoint = new THREE.Mesh(new THREE.SphereGeometry(0.056, 14, 12), uniformMat);
+                shoulderJoint.position.set(0, 0, 0);
+                shoulder.add(shoulderJoint);
+
+                const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.046, 0.28, 12), uniformMat);
+                upperArm.position.y = -0.14;
+                shoulder.add(upperArm);
+
+                const elbow = new THREE.Group();
+                elbow.position.set(0, -0.28, 0);
+                shoulder.add(elbow);
+
+                const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 0.26, 12), skinMat);
+                forearm.position.y = -0.13;
+                elbow.add(forearm);
+
+                const hand = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.085, 0.055), gloveMat);
+                hand.position.set(0, -0.27, 0.01);
+                elbow.add(hand);
+
+                // Dedicated grip socket inside the hand
+                const handSocket = new THREE.Group();
+                handSocket.position.set(0, -0.27, 0.01);
+                elbow.add(handSocket);
+
+                this.torso.add(shoulder);
+                return { shoulder, elbow, hand, handSocket };
+            };
+
+            this.leftArm = buildArm(true);   // +X (Left side)
+            this.rightArm = buildArm(false); // -X (Right side)
+
+            const buildLeg = (isLeft) => {
+                const side = isLeft ? 1 : -1;
+                const hipJoint = new THREE.Group();
+                hipJoint.position.set(side * 0.10, -0.06, 0);
+
+                const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.062, 0.42, 12), pantsMat);
+                thigh.position.y = -0.21;
+                hipJoint.add(thigh);
+
+                const knee = new THREE.Group();
+                knee.position.set(0, -0.42, 0);
+                hipJoint.add(knee);
+
+                const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.40, 12), pantsMat);
+                shin.position.y = -0.20;
+                knee.add(shin);
+
+                const boot = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.09, 0.21), bootMat);
+                boot.position.set(0, -0.41, 0.045);
+                knee.add(boot);
+
+                this.hips.add(hipJoint);
+                return { hipJoint, knee, boot };
+            };
+
+            this.leftLeg = buildLeg(true);
+            this.rightLeg = buildLeg(false);
+
+            // Weapon Mount attached directly to the RIGHT HAND socket so the gun is never floating!
+            this.weaponMount = new THREE.Group();
+            this.rightArm.handSocket.add(this.weaponMount);
+            this._currentParentSocket = this.rightArm.handSocket;
+
+            // Cast shadows on all character meshes
+            this.root.traverse((o) => {
+                if (o.isMesh) {
+                    o.castShadow = true;
+                    o.receiveShadow = true;
+                }
+            });
+
+            // Physics & Animation State
+            this.position = new THREE.Vector3(0, 0, 8);
+            this.velocity = new THREE.Vector3();
+            this.facingYaw = Math.PI; // Facing -Z toward the shooting range targets
+            this.walkCycle = 0;
+            this.isGrounded = true;
+        }
+
+        attachWeapon(weaponParts) {
+            while (this.weaponMount.children.length > 0) {
+                this.weaponMount.remove(this.weaponMount.children[0]);
+            }
+            this.weaponMount.add(weaponParts.root);
+        }
+
+        /**
+         * Analytical 2-Bone Arm Inverse Kinematics Solver (Shoulder -> Elbow -> HandSocket)
+         * Ensures the hand socket reaches the exact local target point on the torso without stretching or drifting.
+         */
+        solveArmIK(arm, targetPosInTorso, poleHintInTorso) {
+            const L1 = 0.28; // Upper arm length
+            const L2 = 0.27; // Forearm + hand socket length
+            const shoulderPos = arm.shoulder.position;
+
+            const toTarget = new THREE.Vector3().subVectors(targetPosInTorso, shoulderPos);
+            const dist = Math.max(0.08, Math.min(L1 + L2 - 0.005, toTarget.length()));
+            const dir = toTarget.clone().normalize();
+
+            // Law of cosines for elbow flexion angle
+            const cosElbow = THREE.MathUtils.clamp((L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2), -1, 1);
+            const interiorAngle = Math.acos(cosElbow);
+            const elbowBend = -(Math.PI - interiorAngle); // Negative X rotation bends forearm forward/upward
+
+            const cosShoulder = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+            const shoulderOffsetAngle = Math.acos(cosShoulder);
+
+            // Compute bend plane normal using pole vector (elbow direction hint)
+            const toPole = new THREE.Vector3().subVectors(poleHintInTorso, shoulderPos);
+            const proj = toPole.clone().sub(dir.clone().multiplyScalar(toPole.dot(dir)));
+            if (proj.lengthSq() < 1e-6) proj.set(0, -1, 0);
+            proj.normalize(); // Direction elbow points away from shoulder-to-target line
+
+            // Upper arm direction rotated toward the elbow pole
+            const uDir = dir.clone().multiplyScalar(Math.cos(shoulderOffsetAngle))
+                .addScaledVector(proj, Math.sin(shoulderOffsetAngle))
+                .normalize();
+
+            // Local arm axes:
+            // Local -Y points down the upper arm (uDir)
+            // When elbow.rotation.x < 0, local -Y rotates toward local +Z!
+            // Therefore local +Z must point opposite to the elbow pole (so forearm bends toward target)!
+            const yAxis = uDir.clone().negate();
+            const zAxis = proj.clone().negate();
+            const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
+            zAxis.crossVectors(xAxis, yAxis).normalize();
+
+            const rotMat = new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis);
+            arm.shoulder.quaternion.setFromRotationMatrix(rotMat);
+            arm.elbow.rotation.set(elbowBend, 0, 0);
+        }
+
+        /**
+         * Updates full-body articulated kinematics every frame:
+         * - Leg gait cycle & knee bend
+         * - Torso aim pitch/twist
+         * - Exact two-handed IK grip locking (both hands on pistol grip for handguns;
+         *   right hand on stock/grip & left hand under barrel for long guns)
+         * - Transfers Winchester M70 to the left hand during bolt-action/reload so the rifle stays
+         *   steady in the left hand while the right hand cycles the bolt and loads cartridges!
+         */
+        updateKinematics(dt, state) {
+            const {
+                moveSpeed,
+                isAiming,
+                isFiringRecently,
+                aimPitch,
+                weaponId,
+                recoilOffset,
+                actionState, // { type: 'none' | 'reload' | 'bolt', progress: 0..1 }
+                weaponParts
+            } = state;
+
+            const activeCombatStance = isAiming || isFiringRecently;
+
+            // 1. Leg Stride Animation
+            const horizSpeed = moveSpeed;
+            if (horizSpeed > 0.15) {
+                const freq = horizSpeed > 5.0 ? 13.5 : 9.5;
+                this.walkCycle += dt * freq;
+                const strideAmp = horizSpeed > 5.0 ? 0.72 : 0.48;
+
+                const lSwing = Math.sin(this.walkCycle) * strideAmp;
+                const rSwing = Math.sin(this.walkCycle + Math.PI) * strideAmp;
+
+                this.leftLeg.hipJoint.rotation.x = lSwing;
+                this.rightLeg.hipJoint.rotation.x = rSwing;
+
+                // Realistic knee flexion during swing phase
+                this.leftLeg.knee.rotation.x = Math.max(0, -Math.sin(this.walkCycle - 0.5)) * (strideAmp * 1.25);
+                this.rightLeg.knee.rotation.x = Math.max(0, -Math.sin(this.walkCycle + Math.PI - 0.5)) * (strideAmp * 1.25);
+
+                // Subtle vertical hip bob
+                this.hips.position.y = 0.96 + Math.abs(Math.cos(this.walkCycle)) * 0.035;
+            } else {
+                // Idle breathing stance
+                this.walkCycle += dt * 2.2;
+                this.leftLeg.hipJoint.rotation.x = THREE.MathUtils.lerp(this.leftLeg.hipJoint.rotation.x, -0.06, dt * 10);
+                this.rightLeg.hipJoint.rotation.x = THREE.MathUtils.lerp(this.rightLeg.hipJoint.rotation.x, 0.08, dt * 10);
+                this.leftLeg.knee.rotation.x = THREE.MathUtils.lerp(this.leftLeg.knee.rotation.x, 0.08, dt * 10);
+                this.rightLeg.knee.rotation.x = THREE.MathUtils.lerp(this.rightLeg.knee.rotation.x, 0.08, dt * 10);
+                this.hips.position.y = 0.96 + Math.sin(this.walkCycle) * 0.008;
+            }
+
+            // 2. Torso & Head Posture
+            const stanceTwist = activeCombatStance ? -0.18 : -0.04;
+            this.torso.rotation.y = THREE.MathUtils.lerp(this.torso.rotation.y, stanceTwist, dt * 14);
+            this.torso.rotation.x = THREE.MathUtils.lerp(this.torso.rotation.x, activeCombatStance ? -aimPitch * 0.30 : 0.02, dt * 14);
+            this.headPivot.rotation.y = -this.torso.rotation.y * 0.85;
+            this.headPivot.rotation.x = activeCombatStance ? -aimPitch * 0.35 : 0;
+
+            // 3. Reset weapon moving parts before animation overrides
+            if (weaponParts) {
+                if (weaponParts.magazine) {
+                    weaponParts.magazine.position.set(0, 0, 0);
+                    weaponParts.magazine.rotation.set(0, 0, 0);
+                }
+                if (weaponParts.cylinderPivot) {
+                    weaponParts.cylinderPivot.rotation.z = 0;
+                }
+                if (weaponParts.boltBody) {
+                    weaponParts.boltBody.position.z = -0.02;
+                }
+                if (weaponParts.boltHandle) {
+                    weaponParts.boltHandle.rotation.z = 0;
+                }
+                if (weaponParts.extraRounds) {
+                    weaponParts.extraRounds.forEach((r) => {
+                        if (weaponId !== 'python') r.visible = false;
+                    });
+                }
+            }
+
+            // 4. Determine Which Hand Holds the Weapon (Left hand holds Winchester M70 during bolt/reload!)
+            const isWinchesterRightHandBusy = (weaponId === 'winchester' && (actionState.type === 'bolt' || actionState.type === 'reload'));
+            const desiredSocket = isWinchesterRightHandBusy ? this.leftArm.handSocket : this.rightArm.handSocket;
+            if (this._currentParentSocket !== desiredSocket) {
+                desiredSocket.add(this.weaponMount);
+                this._currentParentSocket = desiredSocket;
+            }
+
+            // 5. Compute Exact Weapon Pose & Two-Handed IK Targets in Torso Space
+            // Remember: In Torso Space, +Z is forward, +Y is up, +X is LEFT, -X is RIGHT.
+            // Right shoulder is at (-0.23, 0.39, 0); Left shoulder is at (+0.23, 0.39, 0).
+            const isHandgun = (weaponId === 'p320' || weaponId === 'python');
+            const gunPosInTorso = new THREE.Vector3();
+            let gunPitch = 0; // Negative pitch aims barrel UP (+Y), Positive pitch aims barrel DOWN (-Y), 0 is horizontal straight ahead!
+            let gunYaw = 0;
+            let gunRoll = 0;
+
+            if (isHandgun) {
+                if (activeCombatStance) {
+                    // Extend arms straight forward when aiming pistols/magnums!
+                    const magnumLift = (weaponId === 'python') ? recoilOffset.pitch * 0.24 : 0;
+                    gunPosInTorso.set(-0.04, 0.40 + Math.sin(aimPitch) * 0.26 + magnumLift, 0.56 - recoilOffset.kick);
+                    gunPitch = -aimPitch - recoilOffset.pitch * (weaponId === 'python' ? 1.45 : 0.85);
+                    gunYaw = recoilOffset.yaw;
+                } else {
+                    // Lowered two-handed ready stance
+                    gunPosInTorso.set(-0.03, 0.16, 0.34);
+                    gunPitch = 0.38; // Barrel angled slightly downward
+                }
+            } else {
+                // Long guns (Mossberg 990, CZ Scorpion Evo 3 A1, Winchester Model 70)
+                if (activeCombatStance || isWinchesterRightHandBusy) {
+                    // Buttstock tucked into right shoulder (-0.14, 0.36, 0.22), barrel pointing straight forward horizontally!
+                    gunPosInTorso.set(-0.14, 0.36 + Math.sin(aimPitch) * 0.14, 0.22 - recoilOffset.kick);
+                    gunPitch = -aimPitch - recoilOffset.pitch * 0.55;
+                    gunYaw = recoilOffset.yaw * 0.6;
+                } else {
+                    // Lowered patrol carry: right hand under grip/stock, left hand supporting under barrel
+                    gunPosInTorso.set(-0.15, 0.16, 0.18);
+                    gunPitch = 0.34;
+                    gunYaw = 0.22;
+                }
+            }
+
+            // Default Left & Right Hand IK Targets derived directly from weapon grip/barrel anchors
+            const gunEuler = new THREE.Euler(gunPitch, gunYaw, gunRoll, 'YXZ');
+            const gunQuat = new THREE.Quaternion().setFromEuler(gunEuler);
+
+            const rGripLocal = weaponParts ? weaponParts.rightHandAnchor.position.clone() : new THREE.Vector3(-0.008, -0.044, -0.048);
+            const lGripLocal = weaponParts ? weaponParts.leftHandAnchor.position.clone() : new THREE.Vector3(0.01, -0.03, 0.18);
+
+            // For handguns, wrap both hands tightly around the center of the grip so the grip sits deep inside both palms
+            if (isHandgun) {
+                lGripLocal.copy(rGripLocal).add(new THREE.Vector3(0.018, -0.006, 0.004));
+            }
+
+            // Compute exact reference position of the gun's origin (0,0,0) in Torso Space so the rifle NEVER shifts backward when switching hands!
+            const gunOriginInTorso = gunPosInTorso.clone().sub(rGripLocal.clone().applyQuaternion(gunQuat));
+
+            const rightHandTarget = rGripLocal.clone().applyQuaternion(gunQuat).add(gunOriginInTorso);
+            const leftHandTarget = lGripLocal.clone().applyQuaternion(gunQuat).add(gunOriginInTorso);
+
+            // Natural Elbow Pole Hints (keep elbows pointed downward and slightly outward)
+            const rightElbowPole = new THREE.Vector3(-0.34, 0.05, 0.04);
+            const leftElbowPole = new THREE.Vector3(0.34, 0.05, 0.08);
+
+            // 6. Procedural Bolt-Action & Reload IK Overrides
+            if (actionState.type === 'bolt' && weaponId === 'winchester') {
+                const p = actionState.progress;
+                // Left hand stays locked under the barrel holding the rifle steady at gunOriginInTorso!
+                // Right hand leaves the stock wrist and works the bolt handle on the right side (-X)
+                const boltClosedPos = new THREE.Vector3(-0.035, 0.02, -0.065).applyQuaternion(gunQuat).add(gunOriginInTorso);
+                const boltOpenPos = new THREE.Vector3(-0.042, 0.045, -0.15).applyQuaternion(gunQuat).add(gunOriginInTorso);
+
+                if (p < 0.22) {
+                    const t = p / 0.22;
+                    if (weaponParts.boltHandle) weaponParts.boltHandle.rotation.z = -t * 1.15;
+                    rightHandTarget.lerpVectors(rightHandTarget, boltClosedPos, t);
+                } else if (p < 0.55) {
+                    const t = (p - 0.22) / 0.33;
+                    if (weaponParts.boltHandle) weaponParts.boltHandle.rotation.z = -1.15;
+                    if (weaponParts.boltBody) weaponParts.boltBody.position.z = -0.02 - t * 0.085;
+                    rightHandTarget.lerpVectors(boltClosedPos, boltOpenPos, t);
+                } else if (p < 0.82) {
+                    const t = (p - 0.55) / 0.27;
+                    if (weaponParts.boltHandle) weaponParts.boltHandle.rotation.z = -1.15;
+                    if (weaponParts.boltBody) weaponParts.boltBody.position.z = -0.105 + t * 0.085;
+                    rightHandTarget.lerpVectors(boltOpenPos, boltClosedPos, t);
+                } else {
+                    const t = (p - 0.82) / 0.18;
+                    if (weaponParts.boltHandle) weaponParts.boltHandle.rotation.z = -(1 - t) * 1.15;
+                    if (weaponParts.boltBody) weaponParts.boltBody.position.z = -0.02;
+                    rightHandTarget.lerpVectors(boltClosedPos, rightHandTarget, t);
+                }
+            } else if (actionState.type === 'reload') {
+                const p = actionState.progress;
+                const leftHipPouchPos = new THREE.Vector3(0.21, -0.02, 0.04);
+                const rightHipPouchPos = new THREE.Vector3(-0.21, -0.02, 0.04);
+
+                if (weaponId === 'p320') {
+                    // Right hand holds pistol steady; Left hand drops mag -> grabs from left pouch -> inserts -> racks slide
+                    gunPosInTorso.set(-0.08, 0.36, 0.42);
+                    gunRoll = -0.28;
+                    const qReload = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, 0.22, gunRoll, 'YXZ'));
+                    gunQuat.copy(qReload);
+                    gunOriginInTorso.copy(gunPosInTorso).sub(rGripLocal.clone().applyQuaternion(gunQuat));
+                    rightHandTarget.copy(rGripLocal).applyQuaternion(gunQuat).add(gunOriginInTorso);
+
+                    const magWellPos = new THREE.Vector3(0.01, -0.11, -0.06).applyQuaternion(gunQuat).add(gunOriginInTorso);
+                    const slideRearPos = new THREE.Vector3(0.02, 0.035, -0.02).applyQuaternion(gunQuat).add(gunOriginInTorso);
+
+                    if (p < 0.25) {
+                        const t = p / 0.25;
+                        if (weaponParts.magazine) weaponParts.magazine.position.y = -t * 0.22;
+                        leftHandTarget.lerpVectors(leftHandTarget, magWellPos, t);
+                    } else if (p < 0.52) {
+                        const t = Math.sin(((p - 0.25) / 0.27) * Math.PI);
+                        if (weaponParts.magazine) weaponParts.magazine.position.y = -0.25 * (1 - (p - 0.25) / 0.27);
+                        leftHandTarget.lerpVectors(magWellPos, leftHipPouchPos, t);
+                    } else if (p < 0.78) {
+                        const t = (p - 0.52) / 0.26;
+                        if (weaponParts.magazine) weaponParts.magazine.position.y = -0.09 * (1 - t);
+                        leftHandTarget.copy(magWellPos);
+                    } else {
+                        const t = Math.sin(((p - 0.78) / 0.22) * Math.PI);
+                        if (weaponParts.slide) weaponParts.slide.position.z = -t * 0.042;
+                        leftHandTarget.copy(slideRearPos).add(new THREE.Vector3(0, 0, -t * 0.04));
+                    }
+                } else if (weaponId === 'mossberg') {
+                    // Right hand holds shotgun; Left hand reaches left pouch -> loads 1 shell at a time for exact missing count
+                    gunRoll = 0.45;
+                    const qReload = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.08, 0.18, gunRoll, 'YXZ'));
+                    gunQuat.copy(qReload);
+                    gunOriginInTorso.copy(gunPosInTorso).sub(rGripLocal.clone().applyQuaternion(gunQuat));
+                    rightHandTarget.copy(rGripLocal).applyQuaternion(gunQuat).add(gunOriginInTorso);
+
+                    const loadingPortPos = new THREE.Vector3(0.01, -0.03, 0.04).applyQuaternion(gunQuat).add(gunOriginInTorso);
+                    const shellCount = Math.max(1, actionState.roundsToLoad || 1);
+                    const cyclePos = (p * shellCount) % 1;
+                    if (cyclePos < 0.48) {
+                        const t = Math.sin((cyclePos / 0.48) * Math.PI);
+                        leftHandTarget.lerpVectors(loadingPortPos, leftHipPouchPos, t);
+                    } else {
+                        const t = (cyclePos - 0.48) / 0.52;
+                        leftHandTarget.copy(loadingPortPos).add(new THREE.Vector3(0, Math.sin(t * Math.PI) * 0.025, 0));
+                        if (weaponParts.extraRounds && weaponParts.extraRounds[0]) {
+                            weaponParts.extraRounds[0].visible = true;
+                            weaponParts.extraRounds[0].position.set(0.015 * (1 - t), -0.065 * (1 - t) - 0.018, 0.038);
+                        }
+                    }
+                } else if (weaponId === 'python') {
+                    // Right hand holds revolver; Left hand swings cylinder out left (+X) -> loads missing rounds -> closes cylinder
+                    gunPosInTorso.set(-0.08, 0.36, 0.42);
+                    gunRoll = -0.25;
+                    const qReload = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, 0.20, gunRoll, 'YXZ'));
+                    gunQuat.copy(qReload);
+                    gunOriginInTorso.copy(gunPosInTorso).sub(rGripLocal.clone().applyQuaternion(gunQuat));
+                    rightHandTarget.copy(rGripLocal).applyQuaternion(gunQuat).add(gunOriginInTorso);
+
+                    const cylinderPos = new THREE.Vector3(0.035, 0.015, 0.01).applyQuaternion(gunQuat).add(gunOriginInTorso);
+
+                    if (p < 0.2) {
+                        const t = p / 0.2;
+                        if (weaponParts.cylinderPivot) weaponParts.cylinderPivot.rotation.z = -t * 1.15;
+                        leftHandTarget.lerpVectors(leftHandTarget, cylinderPos, t);
+                    } else if (p < 0.82) {
+                        if (weaponParts.cylinderPivot) weaponParts.cylinderPivot.rotation.z = -1.15;
+                        const sub = (p - 0.2) / 0.62;
+                        if (sub < 0.45) {
+                            const t = Math.sin((sub / 0.45) * Math.PI);
+                            leftHandTarget.lerpVectors(cylinderPos, leftHipPouchPos, t);
+                        } else {
+                            leftHandTarget.copy(cylinderPos);
+                        }
+                    } else {
+                        const t = (p - 0.82) / 0.18;
+                        if (weaponParts.cylinderPivot) weaponParts.cylinderPivot.rotation.z = -(1 - t) * 1.15;
+                        leftHandTarget.copy(cylinderPos);
+                    }
+                } else if (weaponId === 'scorpion') {
+                    // Right hand holds SMG; Left hand removes curved mag -> grabs new mag from left pouch -> inserts -> slaps charging handle
+                    gunRoll = -0.22;
+                    const qReload = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.02, 0.20, gunRoll, 'YXZ'));
+                    gunQuat.copy(qReload);
+                    gunOriginInTorso.copy(gunPosInTorso).sub(rGripLocal.clone().applyQuaternion(gunQuat));
+                    rightHandTarget.copy(rGripLocal).applyQuaternion(gunQuat).add(gunOriginInTorso);
+
+                    const magPos = new THREE.Vector3(0, -0.10, 0.07).applyQuaternion(gunQuat).add(gunOriginInTorso);
+                    const chPos = new THREE.Vector3(0.035, 0.038, 0.19).applyQuaternion(gunQuat).add(gunOriginInTorso);
+
+                    if (p < 0.28) {
+                        const t = p / 0.28;
+                        if (weaponParts.magazine) {
+                            weaponParts.magazine.position.y = -t * 0.24;
+                            weaponParts.magazine.rotation.x = -t * 0.3;
+                        }
+                        leftHandTarget.lerpVectors(leftHandTarget, magPos, t);
+                    } else if (p < 0.58) {
+                        const t = Math.sin(((p - 0.28) / 0.30) * Math.PI);
+                        leftHandTarget.lerpVectors(magPos, leftHipPouchPos, t);
+                    } else if (p < 0.84) {
+                        const t = (p - 0.58) / 0.26;
+                        if (weaponParts.magazine) {
+                            weaponParts.magazine.position.y = -0.14 * (1 - t);
+                            weaponParts.magazine.rotation.x = -0.25 * (1 - t);
+                        }
+                        leftHandTarget.copy(magPos);
+                    } else {
+                        const t = Math.sin(((p - 0.84) / 0.16) * Math.PI);
+                        if (weaponParts.slide) weaponParts.slide.position.z = 0.19 - t * 0.04;
+                        leftHandTarget.copy(chPos).add(new THREE.Vector3(0, 0, -t * 0.04));
+                    }
+                } else if (weaponId === 'winchester') {
+                    // Left hand stays locked under barrel holding the rifle steady at gunOriginInTorso!
+                    // Right hand opens bolt -> draws missing rounds from right pouch (-X) -> feeds exact missing count into breech -> closes bolt
+                    const boltClosedPos = new THREE.Vector3(-0.035, 0.02, -0.065).applyQuaternion(gunQuat).add(gunOriginInTorso);
+                    const boltOpenPos = new THREE.Vector3(-0.042, 0.045, -0.15).applyQuaternion(gunQuat).add(gunOriginInTorso);
+                    const breechPortPos = new THREE.Vector3(-0.032, 0.042, 0.03).applyQuaternion(gunQuat).add(gunOriginInTorso);
+                    const roundCount = Math.max(1, actionState.roundsToLoad || 1);
+
+                    if (p < 0.15) {
+                        const t = p / 0.15;
+                        if (weaponParts.boltHandle) weaponParts.boltHandle.rotation.z = -t * 1.15;
+                        if (weaponParts.boltBody) weaponParts.boltBody.position.z = -0.02 - t * 0.085;
+                        rightHandTarget.lerpVectors(boltClosedPos, boltOpenPos, t);
+                    } else if (p < 0.85) {
+                        if (weaponParts.boltHandle) weaponParts.boltHandle.rotation.z = -1.15;
+                        if (weaponParts.boltBody) weaponParts.boltBody.position.z = -0.105;
+
+                        const loadPhase = (p - 0.15) / 0.70;
+                        const feedCycle = (loadPhase * roundCount) % 1;
+                        if (feedCycle < 0.48) {
+                            const t = Math.sin((feedCycle / 0.48) * Math.PI);
+                            rightHandTarget.lerpVectors(breechPortPos, rightHipPouchPos, t);
+                        } else {
+                            const frac = (feedCycle - 0.48) / 0.52;
+                            rightHandTarget.copy(breechPortPos).add(new THREE.Vector3(-0.02 * (1 - frac), Math.sin(frac * Math.PI) * 0.03, 0));
+                            if (weaponParts.extraRounds && weaponParts.extraRounds[0]) {
+                                weaponParts.extraRounds[0].visible = true;
+                                weaponParts.extraRounds[0].position.set(-0.025 * (1 - frac), 0.045 * (1 - frac) + 0.030, 0.03);
+                            }
+                        }
+                    } else {
+                        const t = (p - 0.85) / 0.15;
+                        if (weaponParts.boltBody) weaponParts.boltBody.position.z = -0.105 + t * 0.085;
+                        if (weaponParts.boltHandle) weaponParts.boltHandle.rotation.z = -(1 - t) * 1.15;
+                        rightHandTarget.lerpVectors(boltOpenPos, boltClosedPos, t);
+                    }
+                }
+            }
+
+            // 7. Solve Analytical Two-Bone IK for Both Arms
+            this.solveArmIK(this.rightArm, rightHandTarget, rightElbowPole);
+            this.solveArmIK(this.leftArm, leftHandTarget, leftElbowPole);
+
+            // 8. Compute Exact Local Transform of WeaponMount inside Active HandSocket
+            // Place weaponMount at gunOriginInTorso so the rifle stays 100% locked in place even when switching hands!
+            this.torso.updateMatrixWorld(true);
+
+            const desiredGunWorldQuat = new THREE.Quaternion();
+            this.torso.getWorldQuaternion(desiredGunWorldQuat);
+            desiredGunWorldQuat.multiply(gunQuat);
+
+            const desiredMountWorldPos = gunOriginInTorso.clone().applyMatrix4(this.torso.matrixWorld);
+
+            const socketWorldQuat = new THREE.Quaternion();
+            this._currentParentSocket.getWorldQuaternion(socketWorldQuat);
+            const invSocketWorldQuat = socketWorldQuat.clone().invert();
+
+            const mountLocalQuat = invSocketWorldQuat.multiply(desiredGunWorldQuat);
+            this.weaponMount.quaternion.copy(mountLocalQuat);
+
+            const mountLocalPos = this._currentParentSocket.worldToLocal(desiredMountWorldPos);
+            this.weaponMount.position.copy(mountLocalPos);
+
+            // Sync Root Transform
+            this.root.position.copy(this.position);
+            this.root.rotation.y = this.facingYaw;
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // 5. MAIN SIMULATION & SHOOTING RANGE ENVIRONMENT
+    // ------------------------------------------------------------------------
+    window.onload = function () {
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.1;
+
+        // --- RANGE SCENE ---
+        const rangeScene = new THREE.Scene();
+        rangeScene.background = new THREE.Color(0x162133);
+        rangeScene.fog = new THREE.FogExp2(0x162133, 0.0085);
+
+        const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 250);
+
+        // Lighting
+        const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.85);
+        rangeScene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.35);
+        dirLight.position.set(22, 38, 25);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 2;
+        dirLight.shadow.camera.far = 130;
+        const d = 45;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        rangeScene.add(dirLight);
+
+        // --- BUILD TACTICAL SHOOTING RANGE ENVIRONMENT ---
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x262d37, roughness: 0.88 });
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(70, 140), floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.set(0, 0, -45);
+        floor.receiveShadow = true;
+        rangeScene.add(floor);
+
+        // Lane dividers & distance lines (10m, 25m, 50m, 85m)
+        const lineMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.45 });
+        const distances = [
+            { z: -2, label: '10M' },
+            { z: -17, label: '25M' },
+            { z: -42, label: '50M' },
+            { z: -77, label: '85M' }
+        ];
+        distances.forEach((dist) => {
+            const line = new THREE.Mesh(new THREE.PlaneGeometry(44, 0.18), lineMat);
+            line.rotation.x = -Math.PI / 2;
+            line.position.set(0, 0.01, dist.z);
+            rangeScene.add(line);
+
+            // Distance Signboard on side wall
+            const signCanvas = document.createElement('canvas');
+            signCanvas.width = 256;
+            signCanvas.height = 128;
+            const sctx = signCanvas.getContext('2d');
+            sctx.fillStyle = '#0f172a';
+            sctx.fillRect(0, 0, 256, 128);
+            sctx.strokeStyle = '#f59e0b';
+            sctx.lineWidth = 8;
+            sctx.strokeRect(4, 4, 248, 120);
+            sctx.fillStyle = '#fbbf24';
+            sctx.font = 'bold 64px sans-serif';
+            sctx.textAlign = 'center';
+            sctx.textBaseline = 'middle';
+            sctx.fillText(dist.label, 128, 66);
+
+            const signTex = new THREE.CanvasTexture(signCanvas);
+            const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.2), new THREE.MeshBasicMaterial({ map: signTex }));
+            signMesh.position.set(-21.8, 2.5, dist.z);
+            signMesh.rotation.y = Math.PI / 2;
+            rangeScene.add(signMesh);
+        });
+
+        // Side walls & Backstop berm
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.8 });
+        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(1.5, 6, 130), wallMat);
+        leftWall.position.set(-23, 3, -45);
+        const rightWall = new THREE.Mesh(new THREE.BoxGeometry(1.5, 6, 130), wallMat);
+        rightWall.position.set(23, 3, -45);
+        const backStop = new THREE.Mesh(new THREE.BoxGeometry(48, 10, 4), new THREE.MeshStandardMaterial({ color: 0x3f372c, roughness: 0.95 }));
+        backStop.position.set(0, 5, -108);
+        rangeScene.add(leftWall, rightWall, backStop);
+
+        // Shooting Booths / Barricades at firing line
+        const benchMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.3 });
+        [-7, 0, 7].forEach((bx) => {
+            const bench = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.95, 0.85), benchMat);
+            bench.position.set(bx, 0.475, 5.2);
+            bench.castShadow = true;
+            bench.receiveShadow = true;
+            rangeScene.add(bench);
+        });
+
+        // --- INTERACTIVE TARGETS SYSTEM ---
+        const targets = []; // { group, hitMeshes, hp, maxHp, isKnocked, knockAngle, moveRange, moveSpeed, baseX, phase, type }
+
+        function createBullseyeTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(0, 0, 256, 256);
+            const rings = [
+                { r: 118, col: '#1e293b' },
+                { r: 92, col: '#38bdf8' },
+                { r: 66, col: '#ef4444' },
+                { r: 38, col: '#facc15' },
+                { r: 14, col: '#dc2626' }
+            ];
+            rings.forEach((rg) => {
+                ctx.beginPath();
+                ctx.arc(128, 128, rg.r, 0, Math.PI * 2);
+                ctx.fillStyle = rg.col;
+                ctx.fill();
+            });
+            return new THREE.CanvasTexture(c);
+        }
+        const bullseyeTex = createBullseyeTexture();
+
+        function spawnTargets() {
+            targets.forEach((t) => rangeScene.remove(t.group));
+            targets.length = 0;
+
+            const specs = [
+                // 10m Close-range Steel & Silhouette targets (ideal for Pistol & Shotgun)
+                { x: -6, z: -2, type: 'steel', hp: 100, moveRange: 0 },
+                { x: -2, z: -2, type: 'dummy', hp: 120, moveRange: 0 },
+                { x: 2, z: -2, type: 'dummy', hp: 120, moveRange: 0 },
+                { x: 6, z: -2, type: 'steel', hp: 100, moveRange: 0 },
+
+                // 25m Moving Tactical Rail Targets (ideal for SMG & Revolver)
+                { x: -8, z: -17, type: 'steel', hp: 120, moveRange: 5.5, moveSpeed: 1.8 },
+                { x: 0, z: -17, type: 'dummy', hp: 150, moveRange: 6.5, moveSpeed: 2.2 },
+                { x: 8, z: -17, type: 'steel', hp: 120, moveRange: 5.5, moveSpeed: 1.6 },
+
+                // 50m Medium-Long Range Targets
+                { x: -9, z: -42, type: 'dummy', hp: 160, moveRange: 4.0, moveSpeed: 1.2 },
+                { x: 0, z: -42, type: 'steel', hp: 140, moveRange: 0, moveSpeed: 0 },
+                { x: 9, z: -42, type: 'dummy', hp: 160, moveRange: 4.0, moveSpeed: 1.4 },
+
+                // 85m Long-Range Sniper Targets (Winchester Model 70 6.5x Scope)
+                { x: -10, z: -77, type: 'steel', hp: 150, moveRange: 3.5, moveSpeed: 0.9 },
+                { x: 0, z: -77, type: 'dummy', hp: 150, moveRange: 0, moveSpeed: 0 },
+                { x: 10, z: -77, type: 'steel', hp: 150, moveRange: 3.5, moveSpeed: 1.1 }
+            ];
+
+            specs.forEach((s, i) => {
+                const group = new THREE.Group();
+                group.position.set(s.x, 0, s.z);
+
+                const pivot = new THREE.Group();
+                group.add(pivot);
+
+                const hitMeshes = [];
+
+                if (s.type === 'steel') {
+                    // Reactive Steel Popper Plate
+                    const base = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, 0.6), MAT_LIB.nitronSteel);
+                    base.position.y = 0.06;
+                    group.add(base);
+
+                    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.1, 0.06), MAT_LIB.stainlessSilver);
+                    post.position.y = 0.55;
+                    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 20), new THREE.MeshBasicMaterial({ map: bullseyeTex }));
+                    plate.rotation.x = Math.PI / 2;
+                    plate.position.y = 1.25;
+
+                    pivot.add(post, plate);
+                    plate.userData.targetIdx = i;
+                    plate.userData.isHead = true;
+                    post.userData.targetIdx = i;
+                    hitMeshes.push(plate, post);
+                } else {
+                    // Tactical Armored Dummy Target
+                    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 8), MAT_LIB.nitronSteel);
+                    stand.position.y = 0.45;
+                    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.72, 0.16), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 }));
+                    torso.position.y = 1.15;
+                    const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.18), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 }));
+                    head.position.y = 1.68;
+
+                    pivot.add(stand, torso, head);
+                    torso.userData.targetIdx = i;
+                    head.userData.targetIdx = i;
+                    head.userData.isHead = true;
+                    hitMeshes.push(torso, head);
+                }
+
+                pivot.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+                rangeScene.add(group);
+
+                targets.push({
+                    group,
+                    pivot,
+                    hitMeshes,
+                    hp: s.hp,
+                    maxHp: s.hp,
+                    isKnocked: false,
+                    knockAngle: 0,
+                    moveRange: s.moveRange || 0,
+                    moveSpeed: s.moveSpeed || 0,
+                    baseX: s.x,
+                    phase: i * 1.1,
+                    type: s.type
+                });
+            });
+        }
+        spawnTargets();
+
+        // --- PLAYER CHARACTER & WEAPON INVENTORY ---
+        const operator = new TacticalOperator(rangeScene);
+
+        const inventory = WEAPON_DATA.map((w) => ({
+            ...w,
+            currentAmmo: w.capacity,
+            needsBoltCycle: false
+        }));
+
+        let currentWeaponIdx = 0;
+        let currentWeaponModels = buildWeaponModel(inventory[0].id);
+        operator.attachWeapon(currentWeaponModels);
+
+        function equipWeapon(idx) {
+            if (idx < 0 || idx >= inventory.length) return;
+            if (actionState.type !== 'none') return; // Wait for current reload/bolt cycle
+            currentWeaponIdx = idx;
+            currentWeaponModels = buildWeaponModel(inventory[idx].id);
+            operator.attachWeapon(currentWeaponModels);
+            soundFX.playMechanicalClick(1100, 0.05, 0.22);
+            updateHUD();
+        }
+
+        // --- VISUAL EFFECTS: MUZZLE FLASH, TRACERS, EJECTING BRASS CASINGS ---
+        const activeShells = []; // { mesh, vel, rotVel, life }
+        const activeTracers = []; // { line, life }
+
+        const muzzleFlashLight = new THREE.PointLight(0xffaa33, 0, 8);
+        rangeScene.add(muzzleFlashLight);
+
+        const muzzleFlashMesh = new THREE.Mesh(
+            new THREE.ConeGeometry(0.08, 0.28, 8),
+            new THREE.MeshBasicMaterial({ color: 0xffdd77, transparent: true, opacity: 0.9 })
+        );
+        muzzleFlashMesh.rotation.x = Math.PI / 2;
+        muzzleFlashMesh.visible = false;
+        rangeScene.add(muzzleFlashMesh);
+        let muzzleFlashTimer = 0;
+
+        function spawnEjectedCasing(weaponId, chamberIndex = 0) {
+            const worldPos = new THREE.Vector3();
+            if (weaponId === 'python' && currentWeaponModels.cylinder) {
+                currentWeaponModels.cylinder.getWorldPosition(worldPos);
+                const angle = (chamberIndex / 6) * Math.PI * 2;
+                worldPos.x += Math.cos(angle) * 0.015 + (Math.random() - 0.5) * 0.012;
+                worldPos.y -= 0.015 + Math.random() * 0.01;
+                worldPos.z += (Math.random() - 0.5) * 0.025;
+            } else {
+                currentWeaponModels.ejectionPoint.getWorldPosition(worldPos);
+            }
+
+            const isShell = (weaponId === 'mossberg');
+            const isMagnum = (weaponId === 'python');
+            const casing = new THREE.Mesh(
+                isShell
+                    ? new THREE.CylinderGeometry(0.012, 0.012, 0.055, 8)
+                    : (isMagnum
+                        ? new THREE.CylinderGeometry(0.0055, 0.0055, 0.032, 8)
+                        : new THREE.CylinderGeometry(0.006, 0.006, 0.025, 8)),
+                isShell ? MAT_LIB.redShell : MAT_LIB.brassBullet
+            );
+            casing.position.copy(worldPos);
+            casing.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+            rangeScene.add(casing);
+
+            let vel;
+            if (isMagnum) {
+                // Drop downward & slightly to the left (+X in character space) out of the swung-open cylinder
+                const leftDir = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), operator.facingYaw);
+                vel = leftDir.multiplyScalar(0.32 + Math.random() * 0.35);
+                vel.y = -0.25 - Math.random() * 0.25;
+                vel.z += (Math.random() - 0.5) * 0.28;
+            } else {
+                // Character local -X is RIGHT side, so (-1, 0, 0) rotated by facingYaw ejects casings to the RIGHT!
+                const rightDir = new THREE.Vector3(-1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), operator.facingYaw);
+                vel = rightDir.multiplyScalar(1.9 + Math.random() * 1.2);
+                vel.y = 2.2 + Math.random() * 1.1;
+            }
+
+            activeShells.push({
+                mesh: casing,
+                vel,
+                rotVel: new THREE.Vector3(Math.random() * 18, Math.random() * 18, Math.random() * 18),
+                life: 2.0,
+                isShell,
+                bounces: 0
+            });
+        }
+
+        function spawnBulletTracer(startPos, endPos) {
+            const geom = new THREE.BufferGeometry().setFromPoints([startPos, endPos]);
+            const mat = new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85 });
+            const line = new THREE.Line(geom, mat);
+            rangeScene.add(line);
+            activeTracers.push({ line, life: 0.09 });
+        }
+
+        // --- ACTION STATE MACHINE (RELOAD & BOLT-ACTION CYCLING) ---
+        const actionState = {
+            type: 'none', // 'none' | 'reload' | 'bolt'
+            timer: 0,
+            duration: 1.0,
+            progress: 0,
+            roundsToLoad: 0,
+            soundMarks: {}
+        };
+
+        function triggerBoltActionCycle() {
+            actionState.type = 'bolt';
+            actionState.timer = 0;
+            actionState.duration = 1.15;
+            actionState.progress = 0;
+            actionState.roundsToLoad = 0;
+            actionState.soundMarks = {};
+            showActionBanner('ĐANG KÉO KHÓA NÒNG LÊN ĐẠN...');
+        }
+
+        function triggerReload() {
+            const w = inventory[currentWeaponIdx];
+            if (actionState.type !== 'none') return;
+            if (w.currentAmmo >= w.capacity) return;
+
+            const missing = w.capacity - w.currentAmmo;
+            actionState.type = 'reload';
+            actionState.timer = 0;
+            actionState.progress = 0;
+            actionState.roundsToLoad = missing;
+            actionState.soundMarks = {};
+
+            if (w.id === 'p320') {
+                actionState.duration = 1.85;
+                showActionBanner('NẠP ĐẠN P320: THÁO BĂNG • LẮP MỚI • KÉO SLIDE');
+            } else if (w.id === 'mossberg') {
+                // Load 1 shell at a time for the exact number of missing shells
+                actionState.duration = 0.55 * missing;
+                showActionBanner(`NẠP ĐẠN SHOTGUN: NẠP TỪNG VIÊN (${missing} VIÊN)`);
+            } else if (w.id === 'python') {
+                actionState.duration = 1.2 + missing * 0.25;
+                showActionBanner(`NẠP ĐẠN REVOLVER: MỞ Ổ QUAY • NẠP ${missing} VIÊN`);
+            } else if (w.id === 'scorpion') {
+                actionState.duration = 1.75;
+                showActionBanner('NẠP ĐẠN TIỂU LIÊN: THÁO BĂNG • LẮP BĂNG MỚI');
+            } else if (w.id === 'winchester') {
+                actionState.duration = 0.85 + missing * 0.48;
+                showActionBanner(`NẠP ĐẠN BẮN TỈA: MỞ KHÓA NÒNG • NẠP TỪNG VIÊN (${missing} VIÊN)`);
+            }
+        }
+
+        function updateActionState(dt) {
+            if (actionState.type === 'none') return;
+
+            const w = inventory[currentWeaponIdx];
+            actionState.timer += dt;
+            actionState.progress = Math.min(1, actionState.timer / actionState.duration);
+            const p = actionState.progress;
+
+            // Synchronized Mechanical Sounds during Reload / Bolt Cycle
+            if (actionState.type === 'bolt' && w.id === 'winchester') {
+                if (p >= 0.15 && !actionState.soundMarks.lift) {
+                    actionState.soundMarks.lift = true;
+                    soundFX.playMechanicalClick(1500, 0.04, 0.28);
+                }
+                if (p >= 0.35 && !actionState.soundMarks.pull) {
+                    actionState.soundMarks.pull = true;
+                    soundFX.playBoltSlide(false);
+                    spawnEjectedCasing('winchester'); // Eject spent brass casing when pulling bolt back!
+                }
+                if (p >= 0.72 && !actionState.soundMarks.push) {
+                    actionState.soundMarks.push = true;
+                    soundFX.playBoltSlide(true);
+                }
+            } else if (actionState.type === 'reload') {
+                if (w.id === 'p320') {
+                    if (p >= 0.12 && !actionState.soundMarks.out) {
+                        actionState.soundMarks.out = true;
+                        soundFX.playMechanicalClick(900, 0.05, 0.26);
+                    }
+                    if (p >= 0.65 && !actionState.soundMarks.in) {
+                        actionState.soundMarks.in = true;
+                        soundFX.playMechanicalClick(1350, 0.05, 0.3);
+                    }
+                    if (p >= 0.85 && !actionState.soundMarks.rack) {
+                        actionState.soundMarks.rack = true;
+                        soundFX.playBoltSlide(true);
+                    }
+                } else if (w.id === 'mossberg') {
+                    // Single-shell insertions for exact missing count
+                    const count = Math.max(1, actionState.roundsToLoad || 1);
+                    for (let idx = 0; idx < count; idx++) {
+                        const mark = (idx + 0.72) / count;
+                        if (p >= mark && !actionState.soundMarks['sh' + idx]) {
+                            actionState.soundMarks['sh' + idx] = true;
+                            soundFX.playShellInsert();
+                            w.currentAmmo = Math.min(w.capacity, w.currentAmmo + 1);
+                            updateHUD();
+                        }
+                    }
+                } else if (w.id === 'python') {
+                    if (p >= 0.15 && !actionState.soundMarks.open) {
+                        actionState.soundMarks.open = true;
+                        soundFX.playMechanicalClick(1450, 0.05, 0.28);
+                        // Drop exact number of spent brass casings out of the swung-open cylinder
+                        const spentCount = Math.max(0, actionState.roundsToLoad || 0);
+                        for (let c = 0; c < spentCount; c++) {
+                            setTimeout(() => {
+                                if (inventory[currentWeaponIdx].id === 'python') {
+                                    spawnEjectedCasing('python', c);
+                                }
+                            }, c * 42);
+                        }
+                    }
+                    if (p >= 0.55 && !actionState.soundMarks.load) {
+                        actionState.soundMarks.load = true;
+                        soundFX.playShellInsert();
+                    }
+                    if (p >= 0.88 && !actionState.soundMarks.close) {
+                        actionState.soundMarks.close = true;
+                        soundFX.playMechanicalClick(1750, 0.055, 0.34);
+                    }
+                } else if (w.id === 'scorpion') {
+                    if (p >= 0.15 && !actionState.soundMarks.out) {
+                        actionState.soundMarks.out = true;
+                        soundFX.playMechanicalClick(880, 0.05, 0.25);
+                    }
+                    if (p >= 0.72 && !actionState.soundMarks.in) {
+                        actionState.soundMarks.in = true;
+                        soundFX.playMechanicalClick(1300, 0.05, 0.3);
+                    }
+                    if (p >= 0.88 && !actionState.soundMarks.slap) {
+                        actionState.soundMarks.slap = true;
+                        soundFX.playBoltSlide(true);
+                    }
+                } else if (w.id === 'winchester') {
+                    if (p >= 0.1 && !actionState.soundMarks.open) {
+                        actionState.soundMarks.open = true;
+                        soundFX.playBoltSlide(false);
+                    }
+                    const count = Math.max(1, actionState.roundsToLoad || 1);
+                    for (let idx = 0; idx < count; idx++) {
+                        const mark = 0.15 + ((idx + 0.75) / count) * 0.70;
+                        if (p >= mark && !actionState.soundMarks['rf' + idx]) {
+                            actionState.soundMarks['rf' + idx] = true;
+                            soundFX.playShellInsert();
+                            w.currentAmmo = Math.min(w.capacity, w.currentAmmo + 1);
+                            updateHUD();
+                        }
+                    }
+                    if (p >= 0.9 && !actionState.soundMarks.close) {
+                        actionState.soundMarks.close = true;
+                        soundFX.playBoltSlide(true);
+                    }
+                }
+            }
+
+            // Completion
+            if (actionState.progress >= 1) {
+                if (actionState.type === 'reload') {
+                    w.currentAmmo = w.capacity;
+                    w.needsBoltCycle = false;
+                } else if (actionState.type === 'bolt') {
+                    w.needsBoltCycle = false;
+                }
+                actionState.type = 'none';
+                actionState.progress = 0;
+                hideActionBanner();
+                updateHUD();
+            }
+        }
+
+        // --- FIRING & BALLISTICS SYSTEM ---
+        let fireCooldown = 0;
+        let recentFireTimer = 0;
+        let score = 0;
+        let totalHits = 0;
+        const recoilState = { pitch: 0, yaw: 0, kick: 0 };
+        const raycaster = new THREE.Raycaster();
+
+        function fireCurrentWeapon() {
+            const w = inventory[currentWeaponIdx];
+            if (actionState.type !== 'none') return;
+            if (fireCooldown > 0) return;
+
+            // Winchester M70 requires bolt cycle if a shot was just fired
+            if (w.id === 'winchester' && w.needsBoltCycle) {
+                triggerBoltActionCycle();
+                return;
+            }
+
+            if (w.currentAmmo <= 0) {
+                soundFX.playMechanicalClick(1900, 0.03, 0.25);
+                triggerReload();
+                return;
+            }
+
+            // Consume 1 round & raise weapon to firing stance
+            w.currentAmmo--;
+            fireCooldown = w.fireRate;
+            recentFireTimer = 0.65;
+            updateHUD();
+
+            // Sound & Muzzle Flash
+            soundFX.playGunshot(w.id);
+            const muzzleWorld = new THREE.Vector3();
+            currentWeaponModels.muzzlePoint.getWorldPosition(muzzleWorld);
+
+            muzzleFlashLight.position.copy(muzzleWorld);
+            muzzleFlashLight.intensity = 4.5;
+            muzzleFlashMesh.position.copy(muzzleWorld);
+            muzzleFlashMesh.lookAt(muzzleWorld.clone().add(getAimDirection()));
+            muzzleFlashMesh.rotateX(Math.PI / 2);
+            muzzleFlashMesh.visible = true;
+            muzzleFlashTimer = 0.045;
+
+            // Slide blowback & shell ejection (Note: Winchester ejects during bolt pull, Revolver keeps casings in cylinder)
+            if (w.id === 'p320' || w.id === 'scorpion' || w.id === 'mossberg') {
+                spawnEjectedCasing(w.id);
+                if (currentWeaponModels.slide) {
+                    currentWeaponModels.slide.position.z -= 0.038;
+                }
+            }
+
+            // Upward Muzzle Climb Recoil Impulse (Always climbs UPWARD; Colt Python kicks dramatically higher)
+            const aimFactor = isAiming ? 0.78 : 1.0;
+            const magnumMultiplier = (w.id === 'python') ? 1.85 : 1.0;
+            recoilState.pitch += w.recoilPitch * aimFactor * magnumMultiplier;
+            recoilState.yaw += (Math.random() - 0.5) * w.recoilYaw * aimFactor;
+            recoilState.kick = (w.id === 'python') ? 0.075 : 0.055;
+            // Camera pitch climbs UPWARD (positive camPitch tilts view upward)
+            camPitch = Math.min(0.45, camPitch + w.recoilPitch * 0.45 * magnumMultiplier);
+
+            const allHitMeshes = targets.flatMap((t) => t.hitMeshes);
+            let landedHit = false;
+
+            for (let p = 0; p < w.pellets; p++) {
+                const spreadScale = isAiming ? w.spread * 0.65 : w.spread * 1.45;
+                const offsetX = (Math.random() - 0.5) * spreadScale;
+                const offsetY = (Math.random() - 0.5) * spreadScale;
+
+                raycaster.setFromCamera(new THREE.Vector2(offsetX, offsetY), camera);
+                const hits = raycaster.intersectObjects(allHitMeshes, false);
+
+                let endPoint = raycaster.ray.origin.clone().add(raycaster.ray.direction.clone().multiplyScalar(110));
+
+                if (hits.length > 0) {
+                    const hit = hits[0];
+                    endPoint = hit.point;
+                    const tIdx = hit.object.userData.targetIdx;
+                    const target = targets[tIdx];
+
+                    if (target && !target.isKnocked) {
+                        landedHit = true;
+                        const isCrit = Boolean(hit.object.userData.isHead);
+                        const dmg = Math.round(w.damage * (isCrit ? 1.5 : 1.0));
+                        target.hp -= dmg;
+                        totalHits++;
+                        score += dmg;
+
+                        spawnDamagePopup(hit.point, dmg, isCrit);
+
+                        if (target.hp <= 0) {
+                            target.isKnocked = true;
+                            score += 100;
+                        }
+                    }
+                }
+
+                spawnBulletTracer(muzzleWorld, endPoint);
+            }
+
+            if (landedHit) {
+                soundFX.playSteelPing();
+                triggerHitmarker();
+                document.getElementById('hud-score').textContent = score;
+                document.getElementById('hud-hits').textContent = totalHits;
+            }
+
+            // Winchester Model 70: Automatically initiate bolt-action cycling after every shot if rounds remain
+            if (w.id === 'winchester') {
+                if (w.currentAmmo > 0) {
+                    w.needsBoltCycle = true;
+                    setTimeout(() => {
+                        if (inventory[currentWeaponIdx].id === 'winchester' && actionState.type === 'none') {
+                            triggerBoltActionCycle();
+                        }
+                    }, 180);
+                } else {
+                    setTimeout(() => {
+                        if (inventory[currentWeaponIdx].id === 'winchester' && actionState.type === 'none') {
+                            triggerReload();
+                        }
+                    }, 250);
+                }
+            }
+        }
+
+        function getAimDirection() {
+            const dir = new THREE.Vector3();
+            camera.getWorldDirection(dir);
+            return dir;
+        }
+
+        // --- INPUT & CAMERA SYSTEM ---
+        // Crucial Rule:
+        // - Camera orbits around player behind and slightly looking down.
+        // - When NOT aiming (Right-Click not held), rotating camera DOES NOT rotate the character!
+        //   Character only rotates when moving (WASD) or when holding Right-Click (Aiming).
+        let camYaw = 0; // 0 = looking along -Z (downrange)
+        let camPitch = -0.26; // Slightly elevated looking down at character
+        let isAiming = false;
+        let isSniperScopeZoomed = false; // Toggleable with 'X' while holding Right-Click on Winchester M70
+        let isLeftMouseDown = false;
+        let isDraggingLook = false;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+        let isViewerOpen = false;
+
+        const keys = {};
+
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+
+            if (e.code === 'KeyV' || (e.code === 'Escape' && isViewerOpen)) {
+                toggleModelViewer();
+                return;
+            }
+            if (isViewerOpen) return;
+
+            if (e.code === 'Digit1') equipWeapon(0);
+            if (e.code === 'Digit2') equipWeapon(1);
+            if (e.code === 'Digit3') equipWeapon(2);
+            if (e.code === 'Digit4') equipWeapon(3);
+            if (e.code === 'Digit5') equipWeapon(4);
+            if (e.code === 'KeyR') triggerReload();
+
+            // Press 'X' while holding Right-Click with Winchester Model 70 to toggle 6.5x full-screen scope
+            if (e.code === 'KeyX' && isAiming && inventory[currentWeaponIdx].id === 'winchester') {
+                isSniperScopeZoomed = !isSniperScopeZoomed;
+                soundFX.playMechanicalClick(1650, 0.035, 0.25);
+                updateAimingUI();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (isViewerOpen) {
+                viewerDragging = true;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+                return;
+            }
+
+            soundFX.init();
+            if (document.pointerLockElement !== canvas) {
+                canvas.requestPointerLock?.();
+                isDraggingLook = true;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            }
+
+            if (e.button === 2) {
+                isAiming = true;
+                updateAimingUI();
+            } else if (e.button === 0) {
+                isLeftMouseDown = true;
+                fireCurrentWeapon();
+            }
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (isViewerOpen) {
+                viewerDragging = false;
+                return;
+            }
+            isDraggingLook = false;
+            if (e.button === 2) {
+                isAiming = false;
+                isSniperScopeZoomed = false;
+                updateAimingUI();
+            } else if (e.button === 0) {
+                isLeftMouseDown = false;
+            }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (isViewerOpen) {
+                if (viewerDragging) {
+                    const dx = e.clientX - lastMouseX;
+                    const dy = e.clientY - lastMouseY;
+                    lastMouseX = e.clientX;
+                    lastMouseY = e.clientY;
+                    viewerYaw += dx * 0.01;
+                    viewerPitch = THREE.MathUtils.clamp(viewerPitch + dy * 0.008, -0.7, 0.7);
+                }
+                return;
+            }
+
+            let dx = 0;
+            let dy = 0;
+            if (document.pointerLockElement === canvas) {
+                dx = e.movementX;
+                dy = e.movementY;
+            } else if (isDraggingLook) {
+                dx = e.clientX - lastMouseX;
+                dy = e.clientY - lastMouseY;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            } else {
+                return;
+            }
+
+            const sens = (isAiming && isSniperScopeZoomed && inventory[currentWeaponIdx].id === 'winchester') ? 0.00085 : 0.0024;
+            camYaw -= dx * sens;
+            camPitch = THREE.MathUtils.clamp(camPitch - dy * sens, -0.85, 0.45);
+        });
+
+        window.addEventListener('wheel', (e) => {
+            if (isViewerOpen) {
+                viewerZoom = THREE.MathUtils.clamp(viewerZoom + e.deltaY * 0.001, 0.45, 2.2);
+            }
+        }, { passive: true });
+
+        document.addEventListener('pointerlockchange', () => {
+            const badge = document.getElementById('pointer-status-badge');
+            if (document.pointerLockElement === canvas) {
+                badge.textContent = 'Chuột đã khóa • Sẵn sàng';
+                badge.className = 'text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+            } else {
+                badge.textContent = 'Click màn hình để khóa chuột';
+                badge.className = 'text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30';
+            }
+        });
+
+        // --- UI & HUD UPDATES ---
+        function updateAimingUI() {
+            const w = inventory[currentWeaponIdx];
+            const chContainer = document.getElementById('crosshair-container');
+            const scopeOverlay = document.getElementById('sniper-scope-overlay');
+            const shotgunRing = document.getElementById('ch-shotgun-ring');
+
+            if (isAiming) {
+                if (w.id === 'winchester' && isSniperScopeZoomed) {
+                    // Telescopic Sniper Scope Overlay magnifies target when X is pressed!
+                    scopeOverlay.style.display = 'block';
+                    chContainer.style.opacity = '0';
+                } else {
+                    // Standard close/over-the-shoulder reticle for all guns (including Sniper default Right-Click)
+                    scopeOverlay.style.display = 'none';
+                    chContainer.style.opacity = '1';
+                    shotgunRing.style.display = (w.id === 'mossberg') ? 'block' : 'none';
+                }
+            } else {
+                scopeOverlay.style.display = 'none';
+                chContainer.style.opacity = '0';
+            }
+        }
+
+        function showActionBanner(text) {
+            const pill = document.getElementById('action-status-pill');
+            document.getElementById('action-status-text').textContent = text;
+            pill.style.opacity = '1';
+        }
+
+        function hideActionBanner() {
+            document.getElementById('action-status-pill').style.opacity = '0';
+        }
+
+        function triggerHitmarker() {
+            const hm = document.getElementById('hitmarker');
+            hm.classList.add('active');
+            clearTimeout(hm._to);
+            hm._to = setTimeout(() => hm.classList.remove('active'), 130);
+        }
+
+        function spawnDamagePopup(worldPos, amount, isCrit) {
+            const proj = worldPos.clone().project(camera);
+            if (proj.z > 1) return;
+            const x = (proj.x * 0.5 + 0.5) * window.innerWidth;
+            const y = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+
+            const el = document.createElement('div');
+            el.className = 'damage-popup';
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            el.style.color = isCrit ? '#fbbf24' : '#f87171';
+            el.style.fontSize = isCrit ? '22px' : '16px';
+            el.textContent = isCrit ? `-${amount}!` : `-${amount}`;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 860);
+        }
+
+        function buildWeaponBarUI() {
+            const bar = document.getElementById('weapon-bar');
+            bar.innerHTML = '';
+            inventory.forEach((w, idx) => {
+                const btn = document.createElement('button');
+                btn.className = `weapon-slot tactical-panel px-3 py-2 rounded-xl border border-slate-700/80 text-left cursor-pointer ${idx === currentWeaponIdx ? 'active' : ''}`;
+                btn.onclick = () => equipWeapon(idx);
+                btn.innerHTML = `
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-amber-400 font-bold">${w.slot}</span>
+                        <span class="text-[11px] font-tactical text-slate-400">${w.currentAmmo}/${w.capacity}</span>
+                    </div>
+                    <div class="text-xs font-tactical font-bold text-white mt-1 whitespace-nowrap">${w.name}</div>
+                `;
+                bar.appendChild(btn);
+            });
+        }
+
+        function updateHUD() {
+            const w = inventory[currentWeaponIdx];
+            document.getElementById('hud-weapon-type').textContent = w.category;
+            document.getElementById('hud-weapon-name').textContent = w.name;
+            document.getElementById('hud-ammo-current').textContent = w.currentAmmo;
+            document.getElementById('hud-ammo-max').textContent = w.capacity;
+            document.getElementById('hud-caliber').textContent = w.caliber;
+            document.getElementById('hud-fire-mode').textContent = w.fireMode;
+
+            // Bullet / Shell strip
+            const strip = document.getElementById('hud-bullet-strip');
+            strip.innerHTML = '';
+            for (let i = 0; i < w.capacity; i++) {
+                const b = document.createElement('div');
+                const loaded = i < w.currentAmmo;
+                const isShell = w.id === 'mossberg';
+                b.className = `h-full rounded-xs transition-all ${isShell ? 'w-3' : 'flex-1 max-w-[8px]'} ${loaded ? (isShell ? 'bg-red-500' : 'bg-amber-400') : 'bg-slate-800'}`;
+                strip.appendChild(b);
+            }
+
+            buildWeaponBarUI();
+            updateAimingUI();
+        }
+
+        // --------------------------------------------------------------------
+        // 6. INTERACTIVE 3D WEAPON MODEL VIEWER STUDIO
+        // --------------------------------------------------------------------
+        const viewerScene = new THREE.Scene();
+        viewerScene.background = new THREE.Color(0x0b111e);
+
+        const viewerCamera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 50);
+        viewerCamera.position.set(0, 0.08, 0.85);
+
+        const vAmb = new THREE.AmbientLight(0xffffff, 0.65);
+        const vKey = new THREE.DirectionalLight(0xfffbeb, 1.5);
+        vKey.position.set(2, 3, 2);
+        const vRim = new THREE.DirectionalLight(0x38bdf8, 0.85);
+        vRim.position.set(-2, 1.5, -2);
+        viewerScene.add(vAmb, vKey, vRim);
+
+        // Turntable Pedestal
+        const pedestal = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.32, 0.36, 0.025, 36),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.25 })
+        );
+        pedestal.position.y = -0.18;
+        viewerScene.add(pedestal);
+
+        const viewerPivot = new THREE.Group();
+        viewerScene.add(viewerPivot);
+
+        let viewerWeaponIdx = 0;
+        let viewerWeaponParts = null;
+        let viewerYaw = 0.65;
+        let viewerPitch = 0.12;
+        let viewerZoom = 0.85;
+        let viewerDragging = false;
+        let viewerAutoRotate = true;
+        let viewerAnimTimer = 0;
+        let viewerAnimMode = 'none'; // 'none' | 'fire' | 'reload'
+
+        function loadWeaponInViewer(idx) {
+            viewerWeaponIdx = idx;
+            while (viewerPivot.children.length > 0) {
+                viewerPivot.remove(viewerPivot.children[0]);
+            }
+            const w = WEAPON_DATA[idx];
+            viewerWeaponParts = buildWeaponModel(w.id);
+
+            // Center the model nicely on the turntable
+            const box = new THREE.Box3().setFromObject(viewerWeaponParts.root);
+            const center = box.getCenter(new THREE.Vector3());
+            viewerWeaponParts.root.position.sub(center);
+
+            // Scale long guns slightly so they fit comfortably
+            const scale = (w.id === 'mossberg' || w.id === 'winchester') ? 1.15 : 1.85;
+            viewerWeaponParts.root.scale.setScalar(scale);
+
+            viewerPivot.add(viewerWeaponParts.root);
+
+            // Update Viewer UI Info
+            document.getElementById('viewer-weapon-title').textContent = w.name;
+            document.getElementById('viewer-weapon-desc').textContent = w.desc;
+
+            const specsTable = document.getElementById('viewer-specs-table');
+            specsTable.innerHTML = '';
+            Object.entries(w.specs).forEach(([k, v]) => {
+                specsTable.innerHTML += `
+                    <div class="flex justify-between py-1 border-b border-slate-800/70">
+                        <span class="text-slate-400">${k}:</span>
+                        <span class="text-slate-100 font-medium">${v}</span>
+                    </div>
+                `;
+            });
+
+            // Highlight selected weapon button
+            const list = document.getElementById('viewer-weapon-list');
+            list.innerHTML = '';
+            WEAPON_DATA.forEach((item, i) => {
+                const btn = document.createElement('button');
+                btn.className = `px-3.5 py-2.5 rounded-xl text-left text-xs font-tactical transition cursor-pointer whitespace-nowrap border ${i === idx ? 'bg-amber-500/25 border-amber-500 text-amber-300 font-bold' : 'bg-slate-900/70 border-slate-700/70 text-slate-300 hover:bg-slate-800'}`;
+                btn.textContent = `${item.slot}. ${item.name}`;
+                btn.onclick = () => loadWeaponInViewer(i);
+                list.appendChild(btn);
+            });
+        }
+
+        function toggleModelViewer(forceState) {
+            isViewerOpen = (typeof forceState === 'boolean') ? forceState : !isViewerOpen;
+            const viewerEl = document.getElementById('model-viewer-overlay');
+            const hudEl = document.getElementById('gameplay-hud');
+
+            if (isViewerOpen) {
+                if (document.pointerLockElement) document.exitPointerLock();
+                isAiming = false;
+                updateAimingUI();
+                viewerEl.classList.remove('hidden');
+                viewerEl.classList.add('flex');
+                hudEl.classList.add('hidden');
+                loadWeaponInViewer(currentWeaponIdx);
+            } else {
+                viewerEl.classList.add('hidden');
+                viewerEl.classList.remove('flex');
+                hudEl.classList.remove('hidden');
+            }
+        }
+
+        // Viewer Buttons
+        document.getElementById('btn-toggle-viewer').onclick = () => toggleModelViewer(true);
+        document.getElementById('btn-close-viewer').onclick = () => toggleModelViewer(false);
+        document.getElementById('btn-open-viewer-start').onclick = () => {
+            document.getElementById('start-overlay').style.display = 'none';
+            toggleModelViewer(true);
+        };
+        document.getElementById('btn-start-game').onclick = () => {
+            soundFX.init();
+            document.getElementById('start-overlay').style.display = 'none';
+            canvas.requestPointerLock?.();
+        };
+        document.getElementById('btn-reset-targets').onclick = () => {
+            spawnTargets();
+            soundFX.playMechanicalClick(1400, 0.05, 0.25);
+        };
+
+        document.getElementById('btn-viewer-fire').onclick = () => {
+            const w = WEAPON_DATA[viewerWeaponIdx];
+            soundFX.playGunshot(w.id);
+            viewerAnimMode = 'fire';
+            viewerAnimTimer = 0;
+        };
+        document.getElementById('btn-viewer-reload').onclick = () => {
+            soundFX.playBoltSlide(false);
+            viewerAnimMode = 'reload';
+            viewerAnimTimer = 0;
+        };
+        document.getElementById('btn-viewer-autorotate').onclick = (e) => {
+            viewerAutoRotate = !viewerAutoRotate;
+            e.target.textContent = `Tự Động Xoay: ${viewerAutoRotate ? 'BẬT' : 'TẮT'}`;
+        };
+
+        // --------------------------------------------------------------------
+        // 7. MAIN ANIMATION & SIMULATION LOOP
+        // --------------------------------------------------------------------
+        updateHUD();
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            // --- MODE A: 3D WEAPON MODEL VIEWER ---
+            if (isViewerOpen) {
+                if (viewerAutoRotate && !viewerDragging) {
+                    viewerYaw += dt * 0.55;
+                }
+                viewerPivot.rotation.y = viewerYaw;
+                viewerPivot.rotation.x = viewerPitch;
+                viewerCamera.position.z = THREE.MathUtils.lerp(viewerCamera.position.z, viewerZoom, dt * 10);
+                viewerCamera.lookAt(0, 0, 0);
+
+                // Interactive mechanical preview inside viewer
+                if (viewerWeaponParts && viewerAnimMode !== 'none') {
+                    viewerAnimTimer += dt;
+                    if (viewerAnimMode === 'fire') {
+                        const t = Math.sin(Math.min(1, viewerAnimTimer / 0.22) * Math.PI);
+                        if (viewerWeaponParts.slide) viewerWeaponParts.slide.position.z = -t * 0.04;
+                        if (viewerWeaponParts.cylinder) viewerWeaponParts.cylinder.rotation.z += dt * 12;
+                        viewerPivot.rotation.x = viewerPitch - t * 0.14;
+                        if (viewerAnimTimer >= 0.22) viewerAnimMode = 'none';
+                    } else if (viewerAnimMode === 'reload') {
+                        const p = Math.min(1, viewerAnimTimer / 1.4);
+                        const wave = Math.sin(p * Math.PI);
+                        if (viewerWeaponParts.magazine) viewerWeaponParts.magazine.position.y = -wave * 0.15;
+                        if (viewerWeaponParts.cylinderPivot) viewerWeaponParts.cylinderPivot.rotation.z = -wave * 1.15;
+                        if (viewerWeaponParts.boltBody) viewerWeaponParts.boltBody.position.z = -0.02 - wave * 0.085;
+                        if (viewerWeaponParts.boltHandle) viewerWeaponParts.boltHandle.rotation.z = -wave * 1.15;
+                        if (p >= 1) viewerAnimMode = 'none';
+                    }
+                }
+
+                renderer.render(viewerScene, viewerCamera);
+                return;
+            }
+
+            // --- MODE B: THIRD-PERSON SHOOTING RANGE ---
+            const currentW = inventory[currentWeaponIdx];
+
+            // Automatic Fire for CZ Scorpion Evo 3 A1
+            if (isLeftMouseDown && currentW.auto) {
+                fireCurrentWeapon();
+            }
+
+            if (fireCooldown > 0) fireCooldown -= dt;
+            if (recentFireTimer > 0) recentFireTimer -= dt;
+
+            // Update Reload / Bolt Cycling
+            updateActionState(dt);
+
+            // Recover Recoil & Slide Position (Colt Python recovers slightly slower due to heavy wrist kick)
+            const recoilRecoverSpeed = (currentW.id === 'python') ? 6.5 : 12.0;
+            recoilState.pitch = THREE.MathUtils.lerp(recoilState.pitch, 0, dt * recoilRecoverSpeed);
+            recoilState.yaw = THREE.MathUtils.lerp(recoilState.yaw, 0, dt * 12);
+            recoilState.kick = THREE.MathUtils.lerp(recoilState.kick, 0, dt * 16);
+
+            if (currentWeaponModels.slide && actionState.type === 'none') {
+                const defaultZ = (currentW.id === 'scorpion') ? 0.19 : 0;
+                currentWeaponModels.slide.position.z = THREE.MathUtils.lerp(currentWeaponModels.slide.position.z, defaultZ, dt * 22);
+            }
+
+            // Muzzle Flash decay
+            if (muzzleFlashTimer > 0) {
+                muzzleFlashTimer -= dt;
+                if (muzzleFlashTimer <= 0) {
+                    muzzleFlashMesh.visible = false;
+                    muzzleFlashLight.intensity = 0;
+                }
+            }
+
+            // Character Movement (Relative to Camera Horizontal Yaw)
+            let forwardInput = 0;
+            let rightInput = 0;
+            if (keys['KeyW'] || keys['ArrowUp']) forwardInput += 1;
+            if (keys['KeyS'] || keys['ArrowDown']) forwardInput -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) rightInput += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) rightInput -= 1;
+
+            const camForward = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw));
+            const camRight = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
+
+            const moveDir = new THREE.Vector3()
+                .addScaledVector(camForward, forwardInput)
+                .addScaledVector(camRight, rightInput);
+
+            const isMoving = moveDir.lengthSq() > 0.001;
+            if (isMoving) moveDir.normalize();
+
+            const isSprinting = keys['ShiftLeft'] && !isAiming && forwardInput > 0;
+            const speed = isAiming ? 2.4 : (isSprinting ? 6.2 : 3.8);
+
+            operator.position.addScaledVector(moveDir, speed * dt);
+            // Keep player inside the firing range bounds
+            operator.position.x = THREE.MathUtils.clamp(operator.position.x, -18, 18);
+            operator.position.z = THREE.MathUtils.clamp(operator.position.z, 2.5, 16);
+
+            // CHARACTER ROTATION RULE:
+            // - If AIMING (Right-Click) OR FIRING: Character smoothly aligns with camera aim direction.
+            // - If NOT AIMING and NOT FIRING: Rotating camera orbits freely WITHOUT turning the character!
+            //   Character only turns toward movement direction when walking/running (WASD).
+            if (isAiming || recentFireTimer > 0) {
+                const targetAimYaw = camYaw + Math.PI;
+                let diff = targetAimYaw - operator.facingYaw;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                operator.facingYaw += diff * Math.min(1, dt * 18);
+            } else if (isMoving) {
+                const moveYaw = Math.atan2(moveDir.x, moveDir.z);
+                let diff = moveYaw - operator.facingYaw;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                operator.facingYaw += diff * Math.min(1, dt * 11);
+            }
+
+            // Update Articulated Character Kinematics
+            operator.updateKinematics(dt, {
+                moveSpeed: isMoving ? speed : 0,
+                isAiming,
+                isFiringRecently: recentFireTimer > 0,
+                aimPitch: camPitch,
+                weaponId: currentW.id,
+                recoilOffset: recoilState,
+                actionState,
+                weaponParts: currentWeaponModels
+            });
+
+            // THIRD-PERSON CAMERA (Behind & slightly elevated looking down; zooms in when aiming)
+            const isSniperScoped = isAiming && isSniperScopeZoomed && currentW.id === 'winchester';
+            const targetFOV = isSniperScoped ? 11 : (isAiming ? 42 : 58);
+            camera.fov = THREE.MathUtils.lerp(camera.fov, targetFOV, dt * 14);
+            camera.updateProjectionMatrix();
+
+            // Hide player mesh when looking directly through Winchester 6.5x telescopic scope
+            operator.root.visible = !isSniperScoped;
+
+            // Shift camera further to the RIGHT side of the character when aiming so the weapon in hand is clearly visible!
+            const camDist = isSniperScoped ? 0.4 : (isAiming ? 1.65 : 3.25);
+            const shoulderRightOffset = isSniperScoped ? 0 : (isAiming ? 0.85 : 0.35);
+            const pivotHeight = isAiming ? 1.44 : 1.52;
+
+            const pivotPos = operator.position.clone().add(new THREE.Vector3(0, pivotHeight, 0));
+            pivotPos.addScaledVector(camRight, shoulderRightOffset);
+
+            const camOffset = new THREE.Vector3(
+                Math.sin(camYaw) * Math.cos(camPitch) * camDist,
+                -Math.sin(camPitch) * camDist,
+                Math.cos(camYaw) * Math.cos(camPitch) * camDist
+            );
+
+            const desiredCamPos = pivotPos.clone().add(camOffset);
+            desiredCamPos.y = Math.max(0.45, desiredCamPos.y);
+            camera.position.lerp(desiredCamPos, Math.min(1, dt * 18));
+
+            const lookTarget = pivotPos.clone().add(
+                new THREE.Vector3(
+                    -Math.sin(camYaw) * Math.cos(camPitch),
+                    Math.sin(camPitch),
+                    -Math.cos(camYaw) * Math.cos(camPitch)
+                ).multiplyScalar(25)
+            );
+            camera.lookAt(lookTarget);
+
+            // Update Targets (Rail Movement & Knockdown Physics)
+            targets.forEach((t) => {
+                if (t.moveRange > 0 && !t.isKnocked) {
+                    t.phase += dt * t.moveSpeed;
+                    t.group.position.x = t.baseX + Math.sin(t.phase) * t.moveRange;
+                }
+                if (t.isKnocked && t.knockAngle < Math.PI / 2) {
+                    t.knockAngle = Math.min(Math.PI / 2, t.knockAngle + dt * 7.5);
+                    t.pivot.rotation.x = -t.knockAngle;
+                }
+            });
+
+            // Update Ejected Brass Casings (with Terrain/Barricade Bounce & Metallic Clink Sounds)
+            for (let i = activeShells.length - 1; i >= 0; i--) {
+                const s = activeShells[i];
+                s.life -= dt;
+                s.vel.y -= 9.8 * dt;
+                s.mesh.position.addScaledVector(s.vel, dt);
+                s.mesh.rotation.x += s.rotVel.x * dt;
+                s.mesh.rotation.y += s.rotVel.y * dt;
+                s.mesh.rotation.z += s.rotVel.z * dt;
+
+                // Check collision with shooting booths/barricades at z ~ 5.2, y <= 0.96
+                let surfaceY = 0.015;
+                const onBenchX = (Math.abs(s.mesh.position.x + 7) < 1.2) ||
+                                 (Math.abs(s.mesh.position.x) < 1.2) ||
+                                 (Math.abs(s.mesh.position.x - 7) < 1.2);
+                const onBenchZ = Math.abs(s.mesh.position.z - 5.2) < 0.44;
+                if (onBenchX && onBenchZ && s.mesh.position.y >= 0.90 && s.mesh.position.y <= 0.98) {
+                    surfaceY = 0.965;
+                }
+
+                if (s.mesh.position.y < surfaceY && s.vel.y < 0) {
+                    const impactSpeed = Math.abs(s.vel.y);
+                    s.mesh.position.y = surfaceY;
+                    if (impactSpeed > 0.45 && s.bounces < 4) {
+                        soundFX.playCasingClink(impactSpeed / 3.8, s.isShell);
+                        s.bounces++;
+                    }
+                    s.vel.y = impactSpeed * 0.44;
+                    s.vel.x *= 0.62;
+                    s.vel.z *= 0.62;
+                    s.rotVel.multiplyScalar(0.55);
+                }
+                if (s.life <= 0) {
+                    rangeScene.remove(s.mesh);
+                    activeShells.splice(i, 1);
+                }
+            }
+
+            // Update Bullet Tracers
+            for (let i = activeTracers.length - 1; i >= 0; i--) {
+                const tr = activeTracers[i];
+                tr.life -= dt;
+                tr.line.material.opacity = Math.max(0, tr.life / 0.09);
+                if (tr.life <= 0) {
+                    rangeScene.remove(tr.line);
+                    activeTracers.splice(i, 1);
+                }
+            }
+
+            renderer.render(rangeScene, camera);
+        }
+
+        // Handle Window Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            viewerCamera.aspect = window.innerWidth / window.innerHeight;
+            viewerCamera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Start Simulation Loop
+        animate();
+    };
+    </script>
+</body>
+</html>
